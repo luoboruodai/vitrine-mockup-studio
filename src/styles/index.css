@@ -1,0 +1,9 @@
+/**
+ * Vitrine · 范样橱窗 — 全局样式入口（供 src/main.tsx 一次引入）
+ * 顺序固定：Token → Reset/基础 → 基础组件 → 布局与面板
+ */
+
+@import './tokens.css';
+@import './base.css';
+@import './kit.css';
+@import './panels.css';

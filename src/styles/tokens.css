@@ -1,0 +1,144 @@
+/**
+ * Vitrine · 范样橱窗 — 设计 Token（契约 §4）
+ *
+ * 气质：深夜画廊 × 独立杂志 × 陶土工作室
+ * 暖墨灰底 · 骨白字 · 唯一强调色荧光酸柠（面积克制）· 细 1px 描边 · 微噪点
+ * 离线桌面应用：字体仅用系统栈回退，纹理为内联 SVG data URI，零 CDN。
+ */
+
+:root {
+  /* ── 基础色板（契约 §4，禁止擅改）───────────────────────── */
+  --af-bg: #0c0c0e;
+  --af-surface: #141418;
+  --af-surface-2: #1c1c22;
+  --af-line: #2a2a32;
+  --af-line-strong: #3a3a46;
+  --af-text: #f2efe9;
+  --af-text-dim: #9b978f;
+  --af-text-mute: #66635d;
+  --af-accent: #d8ff4a;
+  --af-accent-ink: #111208;
+  --af-warm: #e8dcc8;
+  --af-danger: #ff6b5b;
+
+  /* ── 毛玻璃材质（面板浮于画布之上，非死黑）──────────────── */
+  --af-glass: rgba(18, 18, 22, 0.72);
+  --af-glass-strong: rgba(20, 20, 25, 0.88);
+  --af-glass-soft: rgba(28, 28, 34, 0.56);
+  --af-fill: rgba(242, 239, 233, 0.045);
+  --af-fill-hover: rgba(242, 239, 233, 0.08);
+  --af-fill-active: rgba(242, 239, 233, 0.12);
+  --af-backdrop: rgba(6, 6, 8, 0.62);
+
+  /* ── 派生强调色（克制使用，禁霓虹发光）──────────────────── */
+  --af-accent-hover: #e4ff7a;
+  --af-accent-soft: rgba(216, 255, 74, 0.1);
+  --af-accent-line: rgba(216, 255, 74, 0.42);
+  --af-danger-soft: rgba(255, 107, 91, 0.12);
+  --af-danger-line: rgba(255, 107, 91, 0.42);
+  --af-warm-soft: rgba(232, 220, 200, 0.1);
+
+  /* ── Vitrine · 范样橱窗 预设色板（与 ColorField 默认值一致）───── */
+  --af-swatch-bone: #f2efe9;
+  --af-swatch-clay: #e0ccb2;
+  --af-swatch-sage: #9cae8c;
+  --af-swatch-lime: #d8ff4a;
+  --af-swatch-cobalt: #3555d8;
+  --af-swatch-brick: #b8543c;
+  --af-swatch-ink: #141416;
+  --af-swatch-warmgray: #9b978f;
+
+  /* ── 圆角（契约 §4 + 嵌套推导 inner = outer − padding）──── */
+  --af-radius: 10px;
+  --af-radius-lg: 16px;
+  --af-radius-pill: 999px;
+  --af-radius-xs: 4px;
+  --af-radius-sm: 6px;
+  --af-radius-md: 8px;
+
+  /* ── 字体（离线系统栈，禁外部 CDN）──────────────────────── */
+  --af-font-sans: -apple-system, BlinkMacSystemFont, 'Space Grotesk', 'Inter', 'PingFang SC',
+    'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', 'Segoe UI', system-ui, sans-serif;
+  --af-font-serif: 'Playfair Display', 'Songti SC', 'STSong', Georgia, 'Noto Serif CJK SC', 'SimSun',
+    serif;
+  --af-font-mono: ui-monospace, 'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas,
+    'Liberation Mono', monospace;
+
+  /* ── 字号阶梯 ────────────────────────────────────────────── */
+  --af-text-2xs: 10px;
+  --af-text-xs: 11px;
+  --af-text-sm: 12px;
+  --af-text-md: 13px;
+  --af-text-base: 14px;
+  --af-text-lg: 16px;
+  --af-text-xl: 19px;
+  --af-text-2xl: 24px;
+  --af-text-3xl: 30px;
+
+  /* ── 行高与字距 ──────────────────────────────────────────── */
+  --af-leading-tight: 1.2;
+  --af-leading-normal: 1.45;
+  --af-leading-relaxed: 1.65;
+  --af-tracking-tight: -0.015em;
+  --af-tracking-wide: 0.04em;
+  --af-tracking-caps: 0.14em;
+
+  /* ── 间距阶梯（4px 栅格）────────────────────────────────── */
+  --af-space-0: 0px;
+  --af-space-1: 4px;
+  --af-space-2: 8px;
+  --af-space-3: 12px;
+  --af-space-4: 16px;
+  --af-space-5: 20px;
+  --af-space-6: 24px;
+  --af-space-8: 32px;
+  --af-space-10: 40px;
+  --af-space-12: 48px;
+
+  /* ── 布局尺寸 ────────────────────────────────────────────── */
+  --af-sidebar-w: 300px;
+  --af-inspector-w: 320px;
+  --af-timeline-h: 220px;
+  --af-hud-gap: 12px;
+  --af-hud-top-h: 40px;
+  --af-hud-bottom-h: 44px;
+  --af-control-h: 30px;
+  --af-control-h-sm: 24px;
+
+  /* ── 毛玻璃与阴影（契约 §4）──────────────────────────────── */
+  --af-blur: blur(18px) saturate(140%);
+  --af-shadow-hud: 0 8px 32px rgba(0, 0, 0, 0.45);
+  --af-shadow-panel: 0 12px 40px rgba(0, 0, 0, 0.5);
+  --af-shadow-modal: 0 24px 72px rgba(0, 0, 0, 0.62);
+  --af-shadow-pop: 0 6px 20px rgba(0, 0, 0, 0.45);
+
+  /* ── 动效（契约 §4，时长 180~260ms）─────────────────────── */
+  --af-ease: cubic-bezier(0.2109, 0, 1, 0.1595);
+  --af-dur-fast: 180ms;
+  --af-dur-base: 210ms;
+  --af-dur-slow: 260ms;
+
+  /* ── z-index 层级表 ─────────────────────────────────────── */
+  --af-z-canvas: 0;
+  --af-z-text-layer: 20;
+  --af-z-drawer: 40;
+  --af-z-timeline: 45;
+  --af-z-hud: 50;
+  --af-z-drawer-overlay: 55;
+  --af-z-popover: 60;
+  --af-z-toast: 80;
+  --af-z-modal: 90;
+  --af-z-max: 100;
+
+  /* ── 纸张 / 胶片微噪点（内联 SVG feTurbulence，离线可用）── */
+  --af-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+  --af-noise-opacity: 0.045;
+
+  /* ── 透明色块棋盘格（ColorField / Swatch 用）────────────── */
+  --af-checker: conic-gradient(
+    rgba(242, 239, 233, 0.14) 0 25%,
+    transparent 0 50%,
+    rgba(242, 239, 233, 0.14) 0 75%,
+    transparent 0
+  );
+}

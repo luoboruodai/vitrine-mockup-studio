@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dist-electron/
+release/
+*.log
+.DS_Store
+# 本地调研素材（含第三方版权参考图）不进公开仓库
+research/
+.alma-snapshots/
+.crew-*.md

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  艺术青年范 Mockup Studio — macOS Entitlements
+  适用：Electron 本地未签名打包（identity: null）与 Hardened Runtime 公证打包。
+  注意：切勿添加 com.apple.security.app-sandbox = true，Electron 多进程架构无法在企业级
+        App Sandbox 下正常启动 GPU / Renderer 辅助进程。
+-->
+<plist version="1.0">
+<dict>
+	<!-- V8 / JavaScriptCore JIT 编译必需 -->
+	<key>com.apple.security.cs.allow-jit</key>
+	<true/>
+	<!-- V8 WebAssembly 与 JIT 页需要可写可执行内存 -->
+	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+	<true/>
+	<!-- Electron 启动框架与 dyld 环境变量传递 -->
+	<key>com.apple.security.cs.allow-dyld-environment-variables</key>
+	<true/>
+	<!-- 本地未签名 / 异签名 Helper（GPU、Renderer、Plugin）动态库加载 -->
+	<key>com.apple.security.cs.disable-library-validation</key>
+	<true/>
+	<!-- 通过系统打开/保存面板读写用户选择的工程 (.artfan.json)、素材与导出文件 -->
+	<key>com.apple.security.files.user-selected.read-write</key>
+	<true/>
+	<!-- 开发态连接本地 Vite Dev Server (http://127.0.0.1:5179) -->
+	<key>com.apple.security.network.client</key>
+	<true/>
+</dict>
+</plist>

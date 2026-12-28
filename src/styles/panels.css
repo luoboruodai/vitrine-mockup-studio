@@ -1,0 +1,894 @@
+/**
+ * Vitrine · 范样橱窗 — 布局壳与面板样式（契约 §4）
+ *
+ * 全屏 3D 画布 + 悬浮胶囊 HUD + 毛玻璃抽屉（300 / 320）+ 底部滑入时间轴（220）。
+ * S11 只使用本文件与 kit.css 中列出的 .af-* 类名。
+ */
+
+/* ── 布局壳 ────────────────────────────────────────────────── */
+.af-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--af-bg);
+  color: var(--af-text);
+  font-family: var(--af-font-sans);
+}
+
+.af-viewport {
+  position: absolute;
+  inset: 0;
+  z-index: var(--af-z-canvas);
+  overflow: hidden;
+  background: var(--af-bg);
+}
+
+.af-viewport > canvas,
+.af-viewport > div > canvas {
+  display: block;
+}
+
+/* ── 顶部 / 底部悬浮 HUD（容器不吃指针，子胶囊恢复交互）───── */
+.af-hud-top {
+  position: absolute;
+  top: var(--af-hud-gap);
+  left: var(--af-hud-gap);
+  right: var(--af-hud-gap);
+  z-index: var(--af-z-hud);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--af-space-2);
+  min-height: var(--af-hud-top-h);
+  pointer-events: none;
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity var(--af-dur-base) var(--af-ease),
+    transform var(--af-dur-slow) var(--af-ease);
+}
+
+.af-hud-top > * {
+  pointer-events: auto;
+}
+
+.af-hud-bottom {
+  position: absolute;
+  left: 50%;
+  bottom: var(--af-hud-gap);
+  z-index: var(--af-z-hud);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--af-space-2);
+  max-width: calc(100% - var(--af-hud-gap) * 2);
+  pointer-events: none;
+  opacity: 1;
+  transform: translate(-50%, 0);
+  transition:
+    opacity var(--af-dur-base) var(--af-ease),
+    transform var(--af-dur-slow) var(--af-ease);
+}
+
+.af-hud-bottom > * {
+  pointer-events: auto;
+}
+
+/* macOS 隐藏式标题栏：为左上角红绿灯让位（按需给 .af-shell 挂此类） */
+.af-shell--mac .af-hud-top {
+  left: calc(var(--af-hud-gap) + 72px);
+}
+
+/* ── 侧栏（300px）与检查器（320px）：浮于画布上的毛玻璃抽屉 ── */
+.af-sidebar,
+.af-inspector {
+  position: absolute;
+  top: calc(var(--af-hud-top-h) + var(--af-hud-gap) * 2);
+  bottom: calc(var(--af-hud-bottom-h) + var(--af-hud-gap) * 2);
+  z-index: var(--af-z-drawer);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--af-line);
+  border-radius: var(--af-radius-lg);
+  background: var(--af-glass);
+  -webkit-backdrop-filter: var(--af-blur);
+  backdrop-filter: var(--af-blur);
+  box-shadow: var(--af-shadow-hud);
+  overflow: hidden;
+  isolation: isolate;
+  opacity: 1;
+  transform: translateX(0);
+  transition:
+    transform var(--af-dur-slow) var(--af-ease),
+    opacity var(--af-dur-base) var(--af-ease);
+  will-change: transform, opacity;
+}
+
+/* 抽屉面板上的极淡纸张噪点 */
+.af-sidebar::before,
+.af-inspector::before,
+.af-timeline::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background-image: var(--af-noise);
+  background-size: 160px 160px;
+  opacity: var(--af-noise-opacity);
+  pointer-events: none;
+}
+
+.af-sidebar {
+  left: var(--af-hud-gap);
+  width: var(--af-sidebar-w);
+}
+
+.af-inspector {
+  right: var(--af-hud-gap);
+  width: var(--af-inspector-w);
+}
+
+/* 收起态（支持 class 或 aria-hidden 或 data-open 三种写法） */
+.af-sidebar--closed,
+.af-sidebar[aria-hidden='true'],
+.af-sidebar[data-open='false'] {
+  opacity: 0;
+  transform: translateX(calc(-100% - var(--af-hud-gap) * 2));
+  pointer-events: none;
+}
+
+.af-inspector--closed,
+.af-inspector[aria-hidden='true'],
+.af-inspector[data-open='false'] {
+  opacity: 0;
+  transform: translateX(calc(100% + var(--af-hud-gap) * 2));
+  pointer-events: none;
+}
+
+/* 抽屉内部：直接子级可滚动区域占满剩余高度 */
+.af-sidebar > .af-scroll,
+.af-inspector > .af-scroll,
+.af-sidebar > .af-panel__body,
+.af-inspector > .af-panel__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+
+/* ── 隐藏 HUD（Cmd/Ctrl+Shift+H）──────────────────────────── */
+.af-shell--hud-hidden .af-hud-top,
+.af-shell[data-hud-hidden='true'] .af-hud-top {
+  opacity: 0;
+  transform: translateY(-16px);
+  pointer-events: none;
+}
+
+.af-shell--hud-hidden .af-hud-top > *,
+.af-shell[data-hud-hidden='true'] .af-hud-top > * {
+  pointer-events: none;
+}
+
+.af-shell--hud-hidden .af-hud-bottom,
+.af-shell[data-hud-hidden='true'] .af-hud-bottom {
+  opacity: 0;
+  transform: translate(-50%, 16px);
+  pointer-events: none;
+}
+
+.af-shell--hud-hidden .af-hud-bottom > *,
+.af-shell[data-hud-hidden='true'] .af-hud-bottom > * {
+  pointer-events: none;
+}
+
+.af-shell--hud-hidden .af-sidebar,
+.af-shell[data-hud-hidden='true'] .af-sidebar {
+  opacity: 0;
+  transform: translateX(calc(-100% - var(--af-hud-gap) * 2));
+  pointer-events: none;
+}
+
+.af-shell--hud-hidden .af-inspector,
+.af-shell[data-hud-hidden='true'] .af-inspector {
+  opacity: 0;
+  transform: translateX(calc(100% + var(--af-hud-gap) * 2));
+  pointer-events: none;
+}
+
+.af-shell--hud-hidden .af-timeline,
+.af-shell[data-hud-hidden='true'] .af-timeline {
+  opacity: 0;
+  transform: translateY(calc(100% + var(--af-hud-gap) * 3));
+  pointer-events: none;
+}
+
+/* ── HUD 语境下的胶囊与按钮微调 ───────────────────────────── */
+.af-hud-top .af-pill-group,
+.af-hud-bottom .af-pill-group {
+  min-height: var(--af-hud-top-h);
+}
+
+.af-hud-top .af-pill,
+.af-hud-bottom .af-pill {
+  height: 32px;
+}
+
+.af-hud-top .af-pill--active,
+.af-hud-bottom .af-pill--active {
+  background: var(--af-accent);
+  color: var(--af-accent-ink);
+}
+
+.af-hud-top .af-icon-btn,
+.af-hud-bottom .af-icon-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--af-radius-pill);
+}
+
+.af-hud-top .af-btn,
+.af-hud-bottom .af-btn {
+  height: 32px;
+  box-shadow: none;
+}
+
+.af-hud-top .af-select {
+  height: 32px;
+  width: auto;
+  min-width: 96px;
+  border-radius: var(--af-radius-pill);
+  background-color: transparent;
+  border-color: transparent;
+  padding-left: 12px;
+}
+
+.af-hud-top .af-select:hover:not(:disabled) {
+  background-color: var(--af-fill-hover);
+  border-color: transparent;
+}
+
+.af-hud-top .af-input {
+  height: 28px;
+  border-radius: var(--af-radius-pill);
+  background: var(--af-fill);
+  border-color: transparent;
+}
+
+/* ── 抽屉语境下的面板与分组（避免框中框）──────────────────── */
+.af-sidebar .af-panel,
+.af-inspector .af-panel {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.af-sidebar .af-panel__head,
+.af-inspector .af-panel__head {
+  border-bottom: 1px solid var(--af-line);
+}
+
+.af-sidebar .af-panel__body,
+.af-inspector .af-panel__body {
+  padding: var(--af-space-3);
+}
+
+.af-sidebar .af-section__head,
+.af-inspector .af-section__head {
+  padding: 0 var(--af-space-3);
+}
+
+.af-sidebar .af-row,
+.af-inspector .af-row {
+  min-height: 26px;
+}
+
+.af-sidebar .af-label,
+.af-inspector .af-label {
+  color: var(--af-text-dim);
+}
+
+.af-sidebar .af-value,
+.af-inspector .af-value {
+  color: var(--af-text);
+}
+
+.af-sidebar .af-slider,
+.af-inspector .af-slider {
+  padding: 2px 0;
+}
+
+.af-sidebar .af-swatch,
+.af-inspector .af-swatch {
+  width: 20px;
+  height: 20px;
+}
+
+.af-sidebar .af-segmented,
+.af-inspector .af-segmented {
+  background: rgba(12, 12, 14, 0.45);
+}
+
+.af-sidebar .af-select,
+.af-inspector .af-select,
+.af-sidebar .af-input,
+.af-inspector .af-input {
+  background-color: rgba(12, 12, 14, 0.45);
+}
+
+.af-sidebar .af-toggle,
+.af-inspector .af-toggle {
+  margin-left: auto;
+}
+
+.af-sidebar .af-btn,
+.af-inspector .af-btn {
+  height: 28px;
+}
+
+/* ── 卡片与网格 ────────────────────────────────────────────── */
+.af-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--af-space-2);
+  min-width: 0;
+  padding: var(--af-space-2);
+  border: 1px solid var(--af-line);
+  border-radius: var(--af-radius);
+  background: rgba(28, 28, 34, 0.55);
+  color: var(--af-text);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    border-color var(--af-dur-fast) var(--af-ease),
+    background-color var(--af-dur-fast) var(--af-ease),
+    transform var(--af-dur-fast) var(--af-ease);
+}
+
+.af-card:hover {
+  border-color: var(--af-line-strong);
+  background: rgba(34, 34, 41, 0.72);
+  transform: translateY(-1px);
+}
+
+.af-card:active {
+  transform: translateY(0);
+}
+
+.af-card--selected,
+.af-card--selected:hover {
+  border-color: var(--af-accent);
+  background: var(--af-accent-soft);
+}
+
+.af-card__thumb {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--af-radius-sm);
+  background: var(--af-surface-2);
+  overflow: hidden;
+}
+
+.af-card__thumb > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.af-card__title {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--af-text-sm);
+  font-weight: 500;
+  color: var(--af-text);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.af-card__meta {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--af-text-2xs);
+  color: var(--af-text-mute);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.af-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--af-space-2);
+}
+
+.af-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--af-space-2);
+}
+
+/* ── 图层列表行 ────────────────────────────────────────────── */
+.af-layer-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--af-space-2);
+  min-height: 34px;
+  padding: 0 var(--af-space-2) 0 10px;
+  border-radius: var(--af-radius-md);
+  color: var(--af-text-dim);
+  font-size: var(--af-text-sm);
+  cursor: pointer;
+  transition:
+    background-color var(--af-dur-fast) var(--af-ease),
+    color var(--af-dur-fast) var(--af-ease);
+}
+
+.af-layer-row:hover {
+  background: var(--af-fill-hover);
+  color: var(--af-text);
+}
+
+.af-layer-row--selected,
+.af-layer-row[aria-selected='true'] {
+  background: var(--af-fill-active);
+  color: var(--af-text);
+}
+
+/* 选中态：左侧 2px 酸柠刻线，比整行涂色更克制 */
+.af-layer-row--selected::before,
+.af-layer-row[aria-selected='true']::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: var(--af-radius-pill);
+  background: var(--af-accent);
+}
+
+.af-layer-row--hidden {
+  opacity: 0.45;
+}
+
+.af-layer-row__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.af-layer-row__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+  opacity: 0;
+  transition: opacity var(--af-dur-fast) var(--af-ease);
+}
+
+.af-layer-row:hover .af-layer-row__actions,
+.af-layer-row:focus-within .af-layer-row__actions,
+.af-layer-row--selected .af-layer-row__actions,
+.af-layer-row[aria-selected='true'] .af-layer-row__actions {
+  opacity: 1;
+}
+
+/* ── 媒体槽位 ──────────────────────────────────────────────── */
+.af-slot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 76px;
+  padding: var(--af-space-3);
+  border: 1px dashed var(--af-line-strong);
+  border-radius: var(--af-radius);
+  background: rgba(12, 12, 14, 0.35);
+  color: var(--af-text-mute);
+  font-size: var(--af-text-xs);
+  text-align: center;
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    border-color var(--af-dur-fast) var(--af-ease),
+    background-color var(--af-dur-fast) var(--af-ease),
+    color var(--af-dur-fast) var(--af-ease);
+}
+
+.af-slot:hover {
+  border-color: var(--af-text-mute);
+  color: var(--af-text-dim);
+}
+
+.af-slot--filled {
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: center;
+  gap: var(--af-space-2);
+  min-height: 52px;
+  padding: 6px var(--af-space-2) 6px 6px;
+  border-style: solid;
+  border-color: var(--af-line);
+  background: rgba(28, 28, 34, 0.6);
+  color: var(--af-text);
+  text-align: left;
+}
+
+.af-slot--filled:hover {
+  border-color: var(--af-line-strong);
+}
+
+.af-slot--active {
+  border-color: var(--af-accent);
+  background: var(--af-accent-soft);
+  color: var(--af-text);
+}
+
+.af-slot__thumb {
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--af-radius-sm);
+  background: var(--af-surface-2);
+  object-fit: cover;
+  overflow: hidden;
+}
+
+.af-slot__meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ── 时间轴（展开约 220px，从底部滑入）────────────────────── */
+.af-timeline {
+  position: absolute;
+  left: var(--af-hud-gap);
+  right: var(--af-hud-gap);
+  bottom: calc(var(--af-hud-bottom-h) + var(--af-hud-gap) * 2);
+  z-index: var(--af-z-timeline);
+  display: flex;
+  flex-direction: column;
+  height: var(--af-timeline-h);
+  min-height: 0;
+  border: 1px solid var(--af-line);
+  border-radius: var(--af-radius-lg);
+  background: var(--af-glass);
+  -webkit-backdrop-filter: var(--af-blur);
+  backdrop-filter: var(--af-blur);
+  box-shadow: var(--af-shadow-hud);
+  overflow: hidden;
+  isolation: isolate;
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    transform var(--af-dur-slow) var(--af-ease),
+    opacity var(--af-dur-base) var(--af-ease);
+  will-change: transform, opacity;
+}
+
+.af-timeline--closed,
+.af-timeline[aria-hidden='true'],
+.af-timeline[data-open='false'] {
+  opacity: 0;
+  transform: translateY(calc(100% + var(--af-hud-gap) * 3));
+  pointer-events: none;
+}
+
+.af-timeline__ruler {
+  position: relative;
+  flex: 0 0 24px;
+  height: 24px;
+  border-bottom: 1px solid var(--af-line);
+  background-image:
+    repeating-linear-gradient(
+      to right,
+      rgba(242, 239, 233, 0.14) 0 1px,
+      transparent 1px 40px
+    ),
+    repeating-linear-gradient(
+      to right,
+      rgba(242, 239, 233, 0.06) 0 1px,
+      transparent 1px 8px
+    );
+  background-position: left bottom;
+  background-size: 100% 7px, 100% 4px;
+  background-repeat: no-repeat;
+  color: var(--af-text-mute);
+  font-family: var(--af-font-mono);
+  font-size: var(--af-text-2xs);
+  font-variant-numeric: tabular-nums;
+  cursor: ew-resize;
+  user-select: none;
+}
+
+.af-timeline__ruler > span {
+  position: absolute;
+  top: 3px;
+  transform: translateX(-50%);
+  color: var(--af-text-mute);
+  pointer-events: none;
+}
+
+.af-timeline__track {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--af-space-2);
+  min-height: 28px;
+  padding: 0 var(--af-space-3);
+  border-bottom: 1px solid rgba(42, 42, 50, 0.55);
+  font-size: var(--af-text-xs);
+  color: var(--af-text-dim);
+  transition: background-color var(--af-dur-fast) var(--af-ease);
+}
+
+.af-timeline__track:hover {
+  background: var(--af-fill);
+}
+
+.af-timeline__track:last-child {
+  border-bottom: 0;
+}
+
+/* 关键帧：酸柠菱形 */
+.af-timeline__kf {
+  position: absolute;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border: 1px solid var(--af-bg);
+  border-radius: 1.5px;
+  background: var(--af-accent);
+  cursor: pointer;
+  transform: translate(-50%, -50%) rotate(45deg);
+  transition:
+    transform var(--af-dur-fast) var(--af-ease),
+    background-color var(--af-dur-fast) var(--af-ease);
+}
+
+.af-timeline__kf:hover,
+.af-timeline__kf:focus-visible {
+  transform: translate(-50%, -50%) rotate(45deg) scale(1.3);
+}
+
+.af-timeline__kf[aria-selected='true'],
+.af-timeline__kf--selected {
+  background: var(--af-text);
+  box-shadow: 0 0 0 1.5px var(--af-accent);
+}
+
+/* 播放头：细酸柠竖线 + 顶部小帽 */
+.af-timeline__playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--af-accent);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.af-timeline__playhead::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 9px;
+  height: 9px;
+  border-radius: 0 0 2px 2px;
+  background: var(--af-accent);
+  transform: translateX(-50%);
+  clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%);
+  pointer-events: auto;
+  cursor: ew-resize;
+}
+
+.af-timeline .af-btn,
+.af-timeline .af-pill {
+  height: 24px;
+  font-size: var(--af-text-xs);
+}
+
+.af-timeline .af-icon-btn {
+  width: 24px;
+  height: 24px;
+}
+
+.af-timeline .af-select {
+  height: 24px;
+  font-size: var(--af-text-xs);
+}
+
+.af-timeline .af-value {
+  color: var(--af-text-dim);
+}
+
+/* ── 画布 2D 文字图层 ─────────────────────────────────────── */
+.af-text-layer {
+  position: absolute;
+  z-index: var(--af-z-text-layer);
+  max-width: 90%;
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.1;
+  cursor: grab;
+  outline: 1px solid transparent;
+  outline-offset: 6px;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: outline-color var(--af-dur-fast) var(--af-ease);
+}
+
+.af-text-layer:hover {
+  outline-color: rgba(242, 239, 233, 0.28);
+}
+
+.af-text-layer:active {
+  cursor: grabbing;
+}
+
+.af-text-layer--selected,
+.af-text-layer--selected:hover {
+  outline-color: var(--af-accent);
+}
+
+/* ── 空状态与拖放区 ────────────────────────────────────────── */
+.af-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--af-space-2);
+  padding: var(--af-space-8) var(--af-space-4);
+  color: var(--af-text-mute);
+  font-size: var(--af-text-sm);
+  text-align: center;
+}
+
+.af-empty__title {
+  font-family: var(--af-font-serif);
+  font-size: var(--af-text-base);
+  color: var(--af-text-dim);
+}
+
+.af-empty__hint {
+  max-width: 28ch;
+  font-size: var(--af-text-xs);
+  line-height: var(--af-leading-relaxed);
+  color: var(--af-text-mute);
+}
+
+.af-empty .af-btn {
+  margin-top: var(--af-space-2);
+}
+
+.af-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--af-space-2);
+  min-height: 96px;
+  padding: var(--af-space-5) var(--af-space-4);
+  border: 1px dashed var(--af-line-strong);
+  border-radius: var(--af-radius);
+  background: rgba(12, 12, 14, 0.35);
+  color: var(--af-text-dim);
+  font-size: var(--af-text-xs);
+  text-align: center;
+  transition:
+    border-color var(--af-dur-fast) var(--af-ease),
+    background-color var(--af-dur-fast) var(--af-ease),
+    color var(--af-dur-fast) var(--af-ease);
+}
+
+.af-dropzone:hover {
+  border-color: var(--af-text-mute);
+  color: var(--af-text);
+}
+
+.af-dropzone--active,
+.af-dropzone--active:hover {
+  border-color: var(--af-accent);
+  background: var(--af-accent-soft);
+  color: var(--af-text);
+}
+
+/* 全窗拖放遮罩变体（配合 useFileDrop 的 dragging 状态） */
+.af-dropzone--overlay {
+  position: fixed;
+  inset: var(--af-hud-gap);
+  z-index: var(--af-z-max);
+  border-radius: var(--af-radius-lg);
+  background: rgba(12, 12, 14, 0.72);
+  -webkit-backdrop-filter: var(--af-blur);
+  backdrop-filter: var(--af-blur);
+  font-family: var(--af-font-serif);
+  font-size: var(--af-text-xl);
+  color: var(--af-text);
+  pointer-events: none;
+}
+
+/* ── 弹窗内的表单排版微调 ─────────────────────────────────── */
+.af-modal .af-row {
+  min-height: 30px;
+}
+
+.af-modal .af-section__head {
+  padding: 0;
+}
+
+.af-modal .af-section__content {
+  padding: var(--af-space-1) 0 var(--af-space-3);
+}
+
+.af-modal .af-btn {
+  height: 32px;
+}
+
+.af-backdrop .af-modal {
+  max-width: calc(100vw - var(--af-space-12));
+}
+
+/* ── 轻提示避开底部 HUD（有底部胶囊时抬高）───────────────── */
+.af-shell .af-toast-host {
+  bottom: var(--af-space-4);
+}
+
+.af-toast {
+  max-width: 340px;
+}
+
+/* ── 响应式：< 1180px 时抽屉覆盖于画布之上而非挤压 ────────── */
+@media (max-width: 1180px) {
+  .af-sidebar,
+  .af-inspector {
+    z-index: var(--af-z-drawer-overlay);
+    max-width: calc(100vw - var(--af-hud-gap) * 2);
+    box-shadow: var(--af-shadow-panel);
+    background: var(--af-glass-strong);
+  }
+
+  .af-sidebar {
+    width: min(var(--af-sidebar-w), 82vw);
+  }
+
+  .af-inspector {
+    width: min(var(--af-inspector-w), 84vw);
+  }
+
+  .af-timeline {
+    z-index: var(--af-z-timeline);
+  }
+}
+
+@media (max-width: 720px) {
+  :root {
+    --af-hud-gap: 8px;
+  }
+
+  .af-sidebar,
+  .af-inspector {
+    top: calc(var(--af-hud-top-h) + var(--af-hud-gap) * 2);
+    bottom: calc(var(--af-hud-bottom-h) + var(--af-hud-gap) * 2);
+  }
+
+  .af-hud-top {
+    flex-wrap: wrap;
+    row-gap: var(--af-space-1);
+  }
+}

@@ -1,0 +1,280 @@
+/**
+ * Vitrine · 范样橱窗 — 全局基础样式
+ * reset · 全屏无滚动画布 · 字体 · 选区 · 超细悬停滚动条 · 焦点环 · 噪点纹理
+ */
+
+/* ── Reset ─────────────────────────────────────────────────── */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+html {
+  color-scheme: dark;
+  background: var(--af-bg);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  background: var(--af-bg);
+  color: var(--af-text);
+  font-family: var(--af-font-sans);
+  font-size: var(--af-text-md);
+  line-height: var(--af-leading-normal);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: 'kern' 1, 'liga' 1;
+  overscroll-behavior: none;
+  /* 桌面画布工具：默认禁止拖选文字，输入框内恢复 */
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-weight: 500;
+  line-height: var(--af-leading-tight);
+  color: var(--af-text);
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+img,
+svg,
+video,
+canvas {
+  display: block;
+  max-width: 100%;
+}
+
+canvas {
+  touch-action: none;
+  outline: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+button {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:disabled,
+input:disabled,
+select:disabled,
+textarea:disabled {
+  cursor: not-allowed;
+}
+
+input,
+textarea,
+[contenteditable='true'],
+.af-selectable {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+a {
+  color: var(--af-accent);
+  text-decoration: none;
+}
+
+hr {
+  border: 0;
+  border-top: 1px solid var(--af-line);
+}
+
+/* ── 选区：酸柠底 + 墨字 ───────────────────────────────────── */
+::selection {
+  background: var(--af-accent);
+  color: var(--af-accent-ink);
+}
+
+/* ── 焦点可见环（键盘导航，克制无霓虹）────────────────────── */
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 1.5px solid var(--af-accent);
+  outline-offset: 2px;
+}
+
+/* ── 数值与时间码：等宽 + 表格数字，防止跳动 ──────────────── */
+.af-value,
+.af-num,
+code,
+kbd,
+samp,
+input[type='number'],
+input[type='time'] {
+  font-family: var(--af-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1, 'zero' 1;
+}
+
+/* ── 自定义超细滚动条（6px，悬停才显现）───────────────────── */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+*:hover,
+*:focus-within {
+  scrollbar-color: rgba(242, 239, 233, 0.2) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: var(--af-radius-pill);
+  transition: background-color var(--af-dur-base) var(--af-ease);
+}
+
+*:hover::-webkit-scrollbar-thumb,
+*:focus-within::-webkit-scrollbar-thumb,
+.af-scroll:hover::-webkit-scrollbar-thumb {
+  background: rgba(242, 239, 233, 0.18);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(242, 239, 233, 0.34);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background: rgba(242, 239, 233, 0.46);
+}
+
+/* 滚动容器：内容让出右侧 8px，避免被 6px 滚动条压住 */
+.af-scroll {
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+
+/* ── 纸张 / 胶片微噪点纹理类 ──────────────────────────────── */
+.af-grain {
+  position: relative;
+  isolation: isolate;
+}
+
+.af-grain::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  background-image: var(--af-noise);
+  background-size: 160px 160px;
+  opacity: var(--af-noise-opacity);
+  pointer-events: none;
+}
+
+/* ── 通用工具类 ────────────────────────────────────────────── */
+.af-serif {
+  font-family: var(--af-font-serif);
+  letter-spacing: var(--af-tracking-tight);
+}
+
+.af-mono {
+  font-family: var(--af-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.af-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--af-line-strong);
+  border-radius: var(--af-radius-sm);
+  background: var(--af-surface-2);
+  color: var(--af-text-dim);
+  font-family: var(--af-font-mono);
+  font-size: var(--af-text-2xs);
+  line-height: 1;
+}
+
+.af-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Electron 隐藏式标题栏拖拽区（按需挂载） */
+.af-drag-region {
+  -webkit-app-region: drag;
+}
+
+.af-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* 全局拖拽改值时锁定光标与选区 */
+body.af-is-scrubbing,
+body.af-is-scrubbing * {
+  cursor: ns-resize !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+
+/* ── 无障碍：减少动态 ──────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}

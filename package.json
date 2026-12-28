@@ -1,0 +1,108 @@
+{
+  "name": "vitrine-mockup-studio",
+  "version": "1.0.0",
+  "description": "Vitrine · 范样橱窗 — 跨平台 3D 样机陈列工具（深夜画廊 × 独立杂志 × 陶土工作室） | Cross-platform 3D mockup staging studio for designers.",
+  "main": "dist-electron/main.js",
+  "author": "luoboruodai (https://github.com/luoboruodai/vitrine-mockup-studio)",
+  "license": "MIT",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/luoboruodai/vitrine-mockup-studio.git"
+  },
+  "homepage": "https://github.com/luoboruodai/vitrine-mockup-studio",
+  "bugs": {
+    "url": "https://github.com/luoboruodai/vitrine-mockup-studio"
+  },
+  "scripts": {
+    "dev:renderer": "vite",
+    "dev:electron": "tsc -p tsconfig.electron.json && electron .",
+    "dev": "concurrently -k -n renderer,electron -c cyan,magenta \"vite\" \"wait-on http://127.0.0.1:5179 && tsc -p tsconfig.electron.json && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5179 electron .\"",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
+    "build:renderer": "vite build",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "build": "npm run typecheck && npm run build:renderer && npm run build:electron",
+    "pack:mac": "npm run build && electron-builder --mac --dir",
+    "dist:mac": "npm run build && electron-builder --mac dmg zip --arm64 --x64",
+    "dist:win": "npm run build && electron-builder --win nsis portable --x64",
+    "dist:all": "npm run build && electron-builder --mac dmg --arm64 --win nsis --x64",
+    "test": "node --import ./tests/alias-hooks.mjs --test tests/*.test.mjs",
+    "cli": "node cli/vitrine-render.mjs"
+  },
+  "build": {
+    "appId": "app.vitrine.studio",
+    "productName": "Vitrine",
+    "copyright": "Copyright © 2026 luoboruodai",
+    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.graphics-design",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "icon": "build/icon.icns",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist"
+    },
+    "portable": {
+      "artifactName": "${productName}-${version}-${os}-${arch}-portable.${ext}"
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "artifactName": "${productName}-${version}-${os}-${arch}-setup.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Vitrine"
+    }
+  },
+  "dependencies": {
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "@react-three/postprocessing": "^3.2.2",
+    "clsx": "^2.1.1",
+    "gifenc": "^1.0.3",
+    "immer": "^11.2.26",
+    "lucide-react": "^1.96.0",
+    "mediabunny": "^1.66.8",
+    "mp4-muxer": "^5.2.2",
+    "postprocessing": "^6.39.6",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "three": "^0.187.0",
+    "webm-muxer": "^5.1.4",
+    "zustand": "^5.1.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.188.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "concurrently": "^10.1.0",
+    "cross-env": "^10.1.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "wait-on": "^9.5.1"
+  }
+}

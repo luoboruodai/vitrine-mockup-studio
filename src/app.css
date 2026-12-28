@@ -1,0 +1,79 @@
+/* Vitrine · 范样橱窗 — 主控壳层样式：全屏画布 + 悬浮 HUD 布局，以及 Windows 隐藏式标题栏留白 */
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--af-bg, #0c0c0e);
+}
+
+.af-shell {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.af-shell__canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+
+/* 画幅框：按 --stage-ratio 在视口内居中留边，使画布像素比例与导出画幅严格一致 */
+.af-shell__stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.af-shell__stage[style] {
+  width: min(100cqw, calc(100cqh * var(--stage-ratio)));
+  height: auto;
+  aspect-ratio: var(--stage-ratio);
+  max-width: 100cqw;
+  max-height: 100cqh;
+}
+
+.af-shell__overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.af-shell__overlay > * {
+  pointer-events: auto;
+}
+
+/* Electron 隐藏式标题栏：顶部整条可拖拽，交互控件由各自容器声明 no-drag */
+.af-shell[data-electron='true'] .af-hud-top {
+  -webkit-app-region: drag;
+}
+
+.af-shell[data-electron='true'] .af-hud-top button,
+.af-shell[data-electron='true'] .af-hud-top input,
+.af-shell[data-electron='true'] .af-hud-top select,
+.af-shell[data-electron='true'] .af-hud-top a,
+.af-shell[data-electron='true'] .af-hud-top [role='button'],
+.af-shell[data-electron='true'] .af-hud-top .af-pill-group {
+  -webkit-app-region: no-drag;
+}
+
+/* macOS 红绿灯在左上，Windows titleBarOverlay 在右上（默认 138×36） */
+.af-shell[data-platform='win32'] .af-hud-top {
+  padding-right: 146px;
+}
+
+/* CLI 无头渲染模式：只保留画布，不渲染任何 HUD */
+.af-shell[data-cli='true'] .af-shell__overlay {
+  display: none;
+}
