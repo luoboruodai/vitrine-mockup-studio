@@ -17,7 +17,14 @@ import {
   TextField,
   Toggle,
 } from '@/ui/kit';
-import { COLOR_PRESETS, FONT_OPTIONS, FONT_WEIGHT_OPTIONS, TEXT_STYLE_TEMPLATES } from '../constants';
+import {
+  COLOR_PRESETS,
+  FONT_OPTIONS,
+  FONT_WEIGHT_OPTIONS,
+  TEXT_STYLE_TEMPLATES,
+  fontStackOf,
+  type TextStyleTemplate,
+} from '../constants';
 import { setTextLayerFlags } from '../storeActions';
 
 const ALIGN_OPTIONS: { value: TextAlign; label: string }[] = [
@@ -25,6 +32,49 @@ const ALIGN_OPTIONS: { value: TextAlign; label: string }[] = [
   { value: 'center', label: '居中' },
   { value: 'right', label: '右对齐' },
 ];
+
+/** 去掉常量 label 里的「 · 后缀」，只展示字体本名（不改 constants.ts 与 fontFamily 值） */
+const CLEAN_FONT_OPTIONS = FONT_OPTIONS.map((f) => ({
+  value: f.value,
+  label: f.label.split(' · ')[0],
+}));
+
+const TEMPLATE_STYLE_KEYS = [
+  'fontFamily',
+  'fontSize',
+  'fontWeight',
+  'letterSpacing',
+  'lineHeight',
+  'color',
+  'align',
+  'uppercase',
+  'strokeColor',
+  'strokeWidth',
+  'backdropColor',
+  'backdropOpacity',
+  'backdropPadding',
+] as const;
+
+function templateStylePatch(tpl: TextStyleTemplate): Partial<TextLayer> {
+  const out: Partial<TextLayer> = {};
+  for (const key of TEMPLATE_STYLE_KEYS) {
+    const val = tpl.layer[key];
+    if (val !== undefined) {
+      (out as Record<string, unknown>)[key] = val;
+    }
+  }
+  return out;
+}
+
+function newLayerFromTemplate(tpl: TextStyleTemplate): Partial<TextLayer> {
+  const out: Partial<TextLayer> = { ...tpl.layer };
+  for (const k of Object.keys(out) as (keyof TextLayer)[]) {
+    if (out[k] === undefined) delete out[k];
+  }
+  // 旧模板默认署名含旧品牌与过期年份，新建时统一改为当前品牌标识
+  if (tpl.id === 'signature') out.text = 'VITRINE';
+  return out;
+}
 
 export function TextTab(): React.JSX.Element {
   const textLayers = useSceneStore((s) => s.textLayers);
@@ -40,37 +90,73 @@ export function TextTab(): React.JSX.Element {
     if (layer) updateTextLayer(layer.id, p);
   };
 
+  const handleTemplateClick = (tpl: TextStyleTemplate, forceNew: boolean) => {
+    if (!forceNew && layer) {
+      if (layer.locked) {
+        toast('当前文字图层已锁定，请先解锁再应用模板', 'error');
+        return;
+      }
+      updateTextLayer(layer.id, templateStylePatch(tpl));
+      return;
+    }
+    addTextLayer(newLayerFromTemplate(tpl));
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-      {/* 一键风格模板 */}
-      <Section title="一键文字风格" defaultOpen>
-        <div className="af-grid-2" style={{ gap: 6 }}>
-          {TEXT_STYLE_TEMPLATES.map((tpl) => (
-            <button
-              key={tpl.id}
-              type="button"
-              className="af-card"
-              onClick={() => {
-                addTextLayer(tpl.layer);
-                toast(`已添加「${tpl.label}」文字图层`, 'success');
-              }}
-              style={{ textAlign: 'left', padding: '7px 8px', cursor: 'pointer' }}
-            >
-              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--af-text)' }}>{tpl.label}</div>
-              <div style={{ fontSize: 10, color: 'var(--af-text-mute)', marginTop: 2 }}>{tpl.blurb}</div>
-            </button>
-          ))}
+      {/* 文字模板 */}
+      <Section title="文字模板" defaultOpen>
+        <div className="af-grid-2" style={{ gap: 8 }}>
+          {TEXT_STYLE_TEMPLATES.map((tpl) => {
+            const previewText = String(tpl.id === 'signature' ? 'VITRINE' : tpl.layer.text ?? tpl.label).split('\n')[0];
+            return (
+              <button
+                key={tpl.id}
+                type="button"
+                className="af-card"
+                onClick={(e) => handleTemplateClick(tpl, e.shiftKey)}
+                title={
+                  layer
+                    ? `将「${tpl.label}」样式应用到当前文字（保留文案与位置）；Shift 点击新建图层`
+                    : `以「${tpl.label}」新建文字图层`
+                }
+                style={{ textAlign: 'left', padding: 8, cursor: 'pointer', gap: 4 }}
+              >
+                <div style={{ fontSize: 'var(--af-text-sm)', fontWeight: 500, color: 'var(--af-text)' }}>
+                  {tpl.label}
+                </div>
+                <div
+                  style={{
+                    fontFamily: fontStackOf(tpl.layer.fontFamily ?? ''),
+                    fontWeight: tpl.layer.fontWeight ?? 500,
+                    fontSize: 'var(--af-text-md)',
+                    letterSpacing: `${tpl.layer.letterSpacing ?? 0}em`,
+                    color: 'var(--af-text-dim)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {previewText}
+                </div>
+              </button>
+            );
+          })}
         </div>
-        <div style={{ marginTop: 8 }}>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              addTextLayer();
-              toast('已新建空白文字图层', 'success');
-            }}
-          >
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+        <div
+          style={{
+            marginTop: 8,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+          }}
+        >
+          <span style={{ fontSize: 'var(--af-text-2xs)', color: 'var(--af-text-dim)', lineHeight: 1.4 }}>
+            {layer ? '点击应用到当前文字 · Shift 新建' : '点击模板新建文字图层'}
+          </span>
+          <Button size="sm" variant="ghost" onClick={() => addTextLayer()}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
               <Plus size={13} />
               新建空白文字
             </span>
@@ -81,36 +167,66 @@ export function TextTab(): React.JSX.Element {
       {/* 图层列表 */}
       <Section title={`文字图层 (${textLayers.length})`} defaultOpen>
         {textLayers.length === 0 ? (
-          <div className="af-empty" style={{ padding: '10px 6px' }}>
+          <div className="af-empty" style={{ padding: '8px 4px' }}>
             点击上方模板快速添加排版
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <div role="listbox" aria-label="文字图层" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             {[...textLayers].reverse().map((t) => {
               const active = t.id === selectedTextId;
               return (
                 <div
                   key={t.id}
+                  role="option"
+                  tabIndex={0}
+                  aria-selected={active}
                   className="af-layer-row"
                   onClick={() => selectText(t.id)}
+                  onFocus={(e) => {
+                    if (e.target === e.currentTarget && !active) selectText(t.id);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    const ordered = [...textLayers].reverse();
+                    const idx = ordered.findIndex((x) => x.id === t.id);
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      selectText(t.id);
+                    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const nextIdx =
+                        e.key === 'ArrowDown'
+                          ? Math.min(ordered.length - 1, idx + 1)
+                          : Math.max(0, idx - 1);
+                      const nextItem = ordered[nextIdx];
+                      if (nextItem) {
+                        selectText(nextItem.id);
+                        const options =
+                          e.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role="option"]');
+                        options?.[nextIdx]?.focus();
+                      }
+                    }
+                  }}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: 6,
-                    padding: '4px 6px',
-                    borderRadius: 'var(--af-radius)',
+                    gap: 4,
+                    padding: '4px 8px',
+                    borderRadius: 'var(--af-radius-md)',
                     border: active ? '1px solid var(--af-accent)' : '1px solid transparent',
                     background: active ? 'rgba(216,255,74,0.07)' : undefined,
                     cursor: 'pointer',
                     opacity: t.visible ? 1 : 0.5,
                   }}
                 >
-                  <Type size={13} color={active ? 'var(--af-accent)' : 'var(--af-text-mute)'} />
+                  <Type size={13} color={active ? 'var(--af-accent)' : 'var(--af-text-dim)'} />
                   <span
                     style={{
                       flex: 1,
                       minWidth: 0,
-                      fontSize: 12,
+                      fontSize: 'var(--af-text-sm)',
                       color: active ? 'var(--af-text)' : 'var(--af-text-dim)',
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
@@ -119,7 +235,11 @@ export function TextTab(): React.JSX.Element {
                   >
                     {t.name}
                   </span>
-                  <div onClick={(e) => e.stopPropagation()} style={{ display: 'inline-flex' }}>
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => e.stopPropagation()}
+                    style={{ display: 'inline-flex' }}
+                  >
                     <IconButton
                       title={t.visible ? '隐藏' : '显示'}
                       onClick={() => setTextLayerFlags(t.id, { visible: !t.visible })}
@@ -146,7 +266,7 @@ export function TextTab(): React.JSX.Element {
       {/* 排版控件 */}
       {layer && (
         <Section title="排版样式" defaultOpen>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <TextField
               label="文字内容"
               multiline
@@ -163,9 +283,9 @@ export function TextTab(): React.JSX.Element {
               label="字体"
               value={layer.fontFamily}
               options={
-                FONT_OPTIONS.some((f) => f.value === layer.fontFamily)
-                  ? FONT_OPTIONS
-                  : [{ value: layer.fontFamily, label: layer.fontFamily }, ...FONT_OPTIONS]
+                CLEAN_FONT_OPTIONS.some((f) => f.value === layer.fontFamily)
+                  ? CLEAN_FONT_OPTIONS
+                  : [{ value: layer.fontFamily, label: layer.fontFamily.split(' · ')[0] }, ...CLEAN_FONT_OPTIONS]
               }
               onChange={(fontFamily) => patch({ fontFamily })}
             />
@@ -226,7 +346,7 @@ export function TextTab(): React.JSX.Element {
 
       {layer && (
         <Section title="描边与底衬" defaultOpen={false}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <ColorField
               label="描边颜色"
               value={layer.strokeColor}

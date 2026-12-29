@@ -5,12 +5,12 @@
  * 连续拖拽（滑块、旋转手柄）在 320ms 内合并为一步，栈上限 60 步。
  */
 
-import { useSceneStore, type SceneStoreState } from './sceneStore';
+import { registerHistoryCheckpoint, useSceneStore, type SceneStoreState } from './sceneStore';
 
 const HISTORY_LIMIT = 60;
 const COALESCE_MS = 320;
 
-/** 参与撤销的文档态字段（不含 playhead / 选中项 / 弹窗 / toast 等瞬时 UI 态） */
+/** 参与撤销的文档态字段（不含 playhead / 选中项 / 弹窗 / toast / exportSettings 等非场景态） */
 const TRACKED_KEYS = [
   'projectName',
   'quality',
@@ -23,7 +23,6 @@ const TRACKED_KEYS = [
   'post',
   'aspect',
   'timeline',
-  'exportSettings',
   'assets',
 ] as const;
 
@@ -99,6 +98,10 @@ function applySnapshot(snap: Snapshot): void {
       if (s.selectedTextId && !s.textLayers.some((t) => t.id === s.selectedTextId)) {
         s.selectedTextId = null;
       }
+      // 选中项收敛后同步清理失配的粘贴目标槽位，避免 activeSlot 指向已非选中的对象
+      if (s.activeSlot && s.activeSlot.objectId !== s.selectedObjectId) {
+        s.activeSlot = null;
+      }
     });
     baseline = pick(useSceneStore.getState());
   } finally {
@@ -135,6 +138,8 @@ export function resetHistory(): void {
   past.length = 0;
   future.length = 0;
   baseline = pick(useSceneStore.getState());
+  // 运行中打开工程也会走这里：仅在已启动时保持注入，停止状态下复位为 null
+  registerHistoryCheckpoint(unsubscribe ? commitPending : null);
   emit();
 }
 
@@ -142,6 +147,7 @@ export function resetHistory(): void {
 export function startHistory(): () => void {
   if (unsubscribe) return unsubscribe;
   baseline = pick(useSceneStore.getState());
+  registerHistoryCheckpoint(commitPending);
   const unsub = useSceneStore.subscribe((state) => {
     if (restoring || !baseline) return;
     const next = pick(state);
@@ -150,6 +156,7 @@ export function startHistory(): () => void {
     pendingTimer = setTimeout(commitPending, COALESCE_MS);
   });
   unsubscribe = () => {
+    registerHistoryCheckpoint(null);
     unsub();
     if (pendingTimer !== null) {
       clearTimeout(pendingTimer);

@@ -2,11 +2,12 @@
  * S11 `ui-panels` — 媒体槽位卡片：预览、选素材、适配方式、UV 缩放/偏移/旋转、移除
  */
 
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type React from 'react';
-import { ChevronDown, ChevronUp, Film, ImagePlus, RotateCcw, Trash, Upload } from 'lucide-react';
+import { ChevronDown, ChevronUp, ClipboardPaste, Film, ImagePlus, LoaderCircle, RotateCcw, Trash, Upload } from 'lucide-react';
 import type { MediaFit, MediaPlacement, MediaSlotSpec } from '@/types/scene';
 import { defaultPlacement, useSceneStore } from '@/store/sceneStore';
+import { getModel } from '@/three/registry';
 import { IconButton, Segmented, Slider } from '@/ui/kit';
 import { FIT_LABELS } from '../constants';
 import { pickAndIngestMedia } from '../hooks';
@@ -24,6 +25,78 @@ const ACCEPT_LABEL: Record<MediaSlotSpec['accept'], string> = {
   both: '图片 / 视频',
 };
 
+const COMMON_RATIOS: { aspect: number; ratio: string; pixels: string }[] = [
+  { aspect: 9 / 19.5, ratio: '9:19.5', pixels: '1170×2532' },
+  { aspect: 9 / 21, ratio: '9:21', pixels: '1080×2520' },
+  { aspect: 9 / 16, ratio: '9:16', pixels: '1080×1920' },
+  { aspect: 16 / 9, ratio: '16:9', pixels: '1920×1080' },
+  { aspect: 16 / 10, ratio: '16:10', pixels: '1920×1200' },
+  { aspect: 10 / 16, ratio: '10:16', pixels: '1200×1920' },
+  { aspect: 1, ratio: '1:1', pixels: '1200×1200' },
+  { aspect: 4 / 3, ratio: '4:3', pixels: '1600×1200' },
+  { aspect: 3 / 4, ratio: '3:4', pixels: '1200×1600' },
+  { aspect: 3 / 2, ratio: '3:2', pixels: '1800×1200' },
+  { aspect: 2 / 3, ratio: '2:3', pixels: '1200×1800' },
+  { aspect: 4 / 5, ratio: '4:5', pixels: '1080×1350' },
+  { aspect: 5 / 4, ratio: '5:4', pixels: '1500×1200' },
+  { aspect: 5 / 6, ratio: '5:6', pixels: '1000×1200' },
+  { aspect: 6 / 5, ratio: '6:5', pixels: '1200×1000' },
+  { aspect: 7 / 10, ratio: '7:10', pixels: '1400×2000' },
+  { aspect: 10 / 7, ratio: '10:7', pixels: '2000×1400' },
+  { aspect: 1 / 2, ratio: '1:2', pixels: '900×1800' },
+  { aspect: 2, ratio: '2:1', pixels: '1800×900' },
+  { aspect: 21 / 9, ratio: '21:9', pixels: '2520×1080' },
+];
+
+function gcd(a: number, b: number): number {
+  let x = Math.abs(a);
+  let y = Math.abs(b);
+  while (y) {
+    const t = y;
+    y = x % y;
+    x = t;
+  }
+  return x || 1;
+}
+
+function referencePixels(rw: number, rh: number): string {
+  const hi = Math.max(rw, rh);
+  const mult = Math.max(1, Math.round(1800 / hi));
+  const w = Math.max(200, Math.round((rw * mult) / 10) * 10);
+  const h = Math.max(200, Math.round((rh * mult) / 10) * 10);
+  return `${w}×${h}`;
+}
+
+/** 把 9/19.5、0.38 等宽高比转成易读整数/半整数比与参考像素（如 9:19.5 · 1170×2532） */
+export function describeSlotAspect(aspect: number): { ratio: string; pixels: string; text: string } {
+  if (!Number.isFinite(aspect) || aspect <= 0) {
+    return { ratio: '自由比例', pixels: '', text: '自由比例' };
+  }
+  for (const item of COMMON_RATIOS) {
+    if (Math.abs(item.aspect - aspect) / aspect < 0.008) {
+      return { ratio: item.ratio, pixels: item.pixels, text: `${item.ratio} · ${item.pixels}` };
+    }
+  }
+  // 2% 相对误差内取分母最小的整数比，避免 1:2.17 小数比或 117:253 大素数比
+  for (let den = 1; den <= 24; den++) {
+    const num = Math.round(aspect * den);
+    if (num < 1 || num > 32) continue;
+    if (Math.abs(num / den - aspect) / aspect < 0.02) {
+      const g = gcd(num, den);
+      const rw = num / g;
+      const rh = den / g;
+      const ratio = `${rw}:${rh}`;
+      const pixels = referencePixels(rw, rh);
+      return { ratio, pixels, text: `${ratio} · ${pixels}` };
+    }
+  }
+  const rw = aspect >= 1 ? Math.max(1, Math.round(aspect)) : 1;
+  const rh = aspect >= 1 ? 1 : Math.max(1, Math.round(1 / aspect));
+  const ratio = `${rw}:${rh}`;
+  const pixels = referencePixels(rw, rh);
+  return { ratio, pixels, text: `${ratio} · ${pixels}` };
+}
+
 export function MediaSlotCard({
   objectId,
   spec,
@@ -38,15 +111,25 @@ export function MediaSlotCard({
   const updatePlacement = useSceneStore((s) => s.updatePlacement);
   const addAssets = useSceneStore((s) => s.addAssets);
   const toast = useSceneStore((s) => s.toast);
+  const activeSlot = useSceneStore((s) => s.activeSlot);
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [tuningOpen, setTuningOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const previewBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const asset = placement.assetId ? assets.find((a) => a.id === placement.assetId) ?? null : null;
   const filled = Boolean(asset);
-  const compatible = assets.filter((a) => slotAccepts(spec.accept, a.kind));
-  const ratioText = spec.aspect >= 1 ? `${spec.aspect.toFixed(2)}:1` : `1:${(1 / spec.aspect).toFixed(2)}`;
+  const compatible = useMemo(
+    () => assets.filter((a) => slotAccepts(spec.accept, a.kind)).reverse(),
+    [assets, spec.accept],
+  );
+  const aspectInfo = useMemo(() => describeSlotAspect(spec.aspect), [spec.aspect]);
+  const isPasteTarget = activeSlot?.objectId === objectId && activeSlot?.slotId === spec.id;
+
+  const markActiveSlot = () => {
+    useSceneStore.getState().setActiveSlot({ objectId, slotId: spec.id });
+  };
 
   const patch = (p: Partial<MediaPlacement>) => updatePlacement(objectId, spec.id, p);
 
@@ -55,14 +138,48 @@ export function MediaSlotCard({
     setBusy(true);
     try {
       const imported = await pickAndIngestMedia();
-      const match = imported.find((a) => slotAccepts(spec.accept, a.kind));
-      if (imported.length > 0) addAssets(imported);
-      if (match) {
-        assignMedia(objectId, spec.id, match.id);
-        setPickerOpen(false);
-        toast(`已把「${match.name}」放入「${spec.label}」`, 'success');
-      } else if (imported.length > 0) {
-        toast(`所选文件类型与「${spec.label}」（${ACCEPT_LABEL[spec.accept]}）不匹配`, 'error');
+      if (imported.length === 0) return;
+      const matches = imported.filter((a) => slotAccepts(spec.accept, a.kind));
+      addAssets(imported);
+      if (matches.length === 0) {
+        toast(`所选文件类型与「${spec.label}」（${ACCEPT_LABEL[spec.accept]}）不匹配，已放入素材库`, 'error');
+        return;
+      }
+
+      assignMedia(objectId, spec.id, matches[0].id);
+
+      // 异步导入期间用户可能已复制/改选其它对象或切换模型：素材照常入库，仅当仍选中本对象且槽位仍存在时更新粘贴焦点
+      const state = useSceneStore.getState();
+      const target = state.objects.find((o) => o.id === objectId);
+      if (
+        target &&
+        state.selectedObjectId === objectId &&
+        getModel(target.modelId)?.slots.some((s) => s.id === spec.id)
+      ) {
+        state.setActiveSlot({ objectId, slotId: spec.id });
+      }
+      setPickerOpen(false);
+
+      // 多选时其余素材按序填入本对象其余兼容空槽位（不覆盖已有贴图），放不下的只进素材库
+      const def = getModel(useSceneStore.getState().objects.find((o) => o.id === objectId)?.modelId ?? '');
+      let usedExtra = 0;
+      const usedSlots = new Set<string>([spec.id]);
+      for (const item of matches.slice(1)) {
+        const emptySpec = def?.slots.find(
+          (s) =>
+            !usedSlots.has(s.id) &&
+            slotAccepts(s.accept, item.kind) &&
+            !useSceneStore.getState().objects.find((o) => o.id === objectId)?.media[s.id]?.assetId,
+        );
+        if (!emptySpec) break;
+        assignMedia(objectId, emptySpec.id, item.id);
+        usedSlots.add(emptySpec.id);
+        usedExtra += 1;
+      }
+
+      const overflow = imported.length - (1 + usedExtra);
+      if (overflow > 0) {
+        toast(`已填入 ${1 + usedExtra} 个槽位，其余 ${overflow} 个素材已放入素材库`, 'success');
       }
     } catch (err) {
       toast(`导入失败：${err instanceof Error ? err.message : String(err)}`, 'error');
@@ -73,17 +190,59 @@ export function MediaSlotCard({
 
   return (
     <div
-      className={filled ? 'af-slot af-slot--filled' : 'af-slot'}
-      style={{ padding: 8, borderRadius: 'var(--af-radius)', marginBottom: 8 }}
+      className={isPasteTarget ? 'af-slot af-slot--active' : 'af-slot'}
+      onClick={markActiveSlot}
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'stretch',
+        justifyContent: 'flex-start',
+        gap: 8,
+        minHeight: 0,
+        padding: 8,
+        borderRadius: 'var(--af-radius)',
+        borderWidth: 1,
+        borderStyle: 'solid',
+        borderColor: isPasteTarget ? 'var(--af-accent)' : 'var(--af-line)',
+        background: isPasteTarget ? 'var(--af-accent-soft)' : 'rgba(28, 28, 34, 0.42)',
+        color: 'var(--af-text)',
+        textAlign: 'left',
+        cursor: 'default',
+      }}
     >
       {/* 标题行 */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-        <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--af-text)', flex: 1, minWidth: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+        <span
+          style={{
+            fontSize: 'var(--af-text-sm)',
+            fontWeight: 500,
+            color: 'var(--af-text)',
+            flex: 1,
+            minWidth: 0,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
           {spec.label}
         </span>
-        <span style={{ fontSize: 9.5, color: 'var(--af-text-mute)', fontFamily: 'var(--af-font-mono)' }}>
-          {ACCEPT_LABEL[spec.accept]} · {ratioText}
-        </span>
+        {isPasteTarget && (
+          <span
+            title="当前粘贴目标：按 ⌘V 粘贴或拖入素材可直达此槽位"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              flexShrink: 0,
+              fontSize: 'var(--af-text-2xs)',
+              color: 'var(--af-accent)',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <ClipboardPaste size={11} />
+            粘贴目标
+          </span>
+        )}
         {filled && (
           <>
             <IconButton
@@ -98,7 +257,6 @@ export function MediaSlotCard({
               onClick={() => {
                 assignMedia(objectId, spec.id, null);
                 setTuningOpen(false);
-                toast(`已清空「${spec.label}」`);
               }}
             >
               <Trash size={13} />
@@ -107,21 +265,48 @@ export function MediaSlotCard({
         )}
       </div>
 
-      {/* 预览缩略图（点击展开素材选择） */}
+      {/* 比例与参考像素（独立一行，避免挤压标题） */}
       <div
-        role="button"
-        tabIndex={0}
-        title={filled ? '点击更换素材' : '点击选择素材'}
-        onClick={() => setPickerOpen((v) => !v)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            setPickerOpen((v) => !v);
-          }
+        style={{
+          display: 'flex',
+          alignItems: 'baseline',
+          justifyContent: 'space-between',
+          gap: 8,
+          fontSize: 'var(--af-text-2xs)',
+          color: 'var(--af-text-dim)',
+        }}
+      >
+        <span style={{ flexShrink: 0 }}>{ACCEPT_LABEL[spec.accept]}</span>
+        <span
+          title="槽位推荐画幅比例与参考像素尺寸"
+          style={{
+            fontFamily: 'var(--af-font-mono)',
+            fontVariantNumeric: 'tabular-nums',
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+          }}
+        >
+          {aspectInfo.text}
+        </span>
+      </div>
+
+      {/* 预览缩略图（点击展开素材选择） */}
+      <button
+        ref={previewBtnRef}
+        type="button"
+        title={filled ? '点击更换素材（同时设为粘贴目标）' : '点击选择素材（同时设为粘贴目标）'}
+        aria-expanded={pickerOpen}
+        onFocus={markActiveSlot}
+        onClick={() => {
+          markActiveSlot();
+          setPickerOpen((v) => !v);
         }}
         style={{
+          width: '100%',
           height: 84,
-          borderRadius: 'calc(var(--af-radius) - 2px)',
+          padding: 0,
+          borderRadius: 'var(--af-radius-sm)',
           border: `1px ${filled ? 'solid' : 'dashed'} var(--af-line-strong)`,
           background: 'var(--af-bg)',
           overflow: 'hidden',
@@ -159,11 +344,11 @@ export function MediaSlotCard({
             <span
               style={{
                 position: 'absolute',
-                left: 5,
-                bottom: 5,
+                left: 4,
+                bottom: 4,
                 maxWidth: '88%',
-                fontSize: 10,
-                padding: '1px 6px',
+                fontSize: 'var(--af-text-2xs)',
+                padding: '2px 8px',
                 borderRadius: 'var(--af-radius-pill)',
                 background: 'rgba(12,12,14,0.78)',
                 color: 'var(--af-text)',
@@ -175,7 +360,7 @@ export function MediaSlotCard({
                 whiteSpace: 'nowrap',
               }}
             >
-              {asset.kind === 'video' && <Film size={9} color="var(--af-accent)" />}
+              {asset.kind === 'video' && <Film size={10} color="var(--af-accent)" />}
               {asset.name}
             </span>
           </>
@@ -184,22 +369,32 @@ export function MediaSlotCard({
             style={{
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 6,
-              fontSize: 11,
-              color: 'var(--af-text-mute)',
+              gap: 8,
+              fontSize: 'var(--af-text-xs)',
+              color: 'var(--af-text-dim)',
             }}
           >
             <ImagePlus size={15} />
             点击选择素材
           </span>
         )}
-      </div>
+      </button>
 
       {/* 素材选择器 */}
       {pickerOpen && (
-        <div style={{ marginTop: 8 }}>
+        <div
+          style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              setPickerOpen(false);
+              previewBtnRef.current?.focus();
+            }
+          }}
+        >
           {compatible.length === 0 ? (
-            <div className="af-empty" style={{ padding: '10px 6px', fontSize: 11 }}>
+            <div className="af-empty" style={{ padding: '8px 4px', fontSize: 'var(--af-text-xs)' }}>
               素材库里还没有{ACCEPT_LABEL[spec.accept]}
             </div>
           ) : (
@@ -207,38 +402,43 @@ export function MediaSlotCard({
               {compatible.map((a) => {
                 const active = a.id === placement.assetId;
                 return (
-                  <div
+                  <button
                     key={a.id}
+                    type="button"
                     className={active ? 'af-card af-card--selected' : 'af-card'}
-                    title={a.name}
+                    aria-pressed={active}
+                    title={`应用素材：${a.name}`}
                     onClick={() => {
                       assignMedia(objectId, spec.id, a.id);
+                      markActiveSlot();
                       setPickerOpen(false);
-                      toast(`已应用「${a.name}」到「${spec.label}」`, 'success');
+                      previewBtnRef.current?.focus();
                     }}
                     style={{
-                      cursor: 'pointer',
                       padding: 2,
-                      height: 46,
+                      height: 48,
                       overflow: 'hidden',
-                      borderRadius: 6,
+                      borderRadius: 'var(--af-radius-xs)',
+                      cursor: 'pointer',
+                      gap: 0,
                     }}
                   >
                     {a.kind === 'image' ? (
                       <img
                         src={a.url}
                         alt={a.name}
-                        style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 4 }}
+                        style={{ width: '100%', flex: 1, minHeight: 0, objectFit: 'cover', borderRadius: 2 }}
                       />
                     ) : (
                       <video
                         src={a.url}
                         muted
+                        playsInline
                         preload="metadata"
-                        style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 4 }}
+                        style={{ width: '100%', flex: 1, minHeight: 0, objectFit: 'cover', borderRadius: 2 }}
                       />
                     )}
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -247,18 +447,33 @@ export function MediaSlotCard({
             type="button"
             className="af-pill"
             disabled={busy}
+            aria-busy={busy}
             onClick={handleImport}
-            style={{ marginTop: 6, fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 5 }}
+            style={{
+              alignSelf: 'flex-start',
+              height: 28,
+              minWidth: 112,
+              fontSize: 'var(--af-text-xs)',
+              padding: '0 12px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 4,
+            }}
           >
-            <Upload size={12} />
-            {busy ? '正在导入…' : '导入新素材'}
+            {busy ? (
+              <LoaderCircle size={12} style={{ animation: 'af-spin 0.9s linear infinite' }} />
+            ) : (
+              <Upload size={12} />
+            )}
+            导入新素材
           </button>
         </div>
       )}
 
       {/* 适配方式 + UV 微调 */}
       {filled && (
-        <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <Segmented
             size="sm"
             value={placement.fit}
@@ -266,7 +481,7 @@ export function MediaSlotCard({
             onChange={(fit) => patch({ fit })}
           />
           {tuningOpen && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               <Slider label="缩放" value={placement.zoom} min={0.2} max={4} step={0.01} unit="×" onChange={(zoom) => patch({ zoom })} />
               <Slider label="水平偏移" value={placement.offsetX} min={-1} max={1} step={0.01} onChange={(offsetX) => patch({ offsetX })} />
               <Slider label="垂直偏移" value={placement.offsetY} min={-1} max={1} step={0.01} onChange={(offsetY) => patch({ offsetY })} />
@@ -284,11 +499,8 @@ export function MediaSlotCard({
               <button
                 type="button"
                 className="af-pill"
-                onClick={() => {
-                  patch({ ...defaultPlacement(placement.assetId) });
-                  toast(`已重置「${spec.label}」贴图参数`);
-                }}
-                style={{ alignSelf: 'flex-start', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                onClick={() => patch({ ...defaultPlacement(placement.assetId) })}
+                style={{ alignSelf: 'flex-start', height: 28, fontSize: 'var(--af-text-xs)', display: 'inline-flex', alignItems: 'center', gap: 4 }}
               >
                 <RotateCcw size={12} />
                 重置贴图参数

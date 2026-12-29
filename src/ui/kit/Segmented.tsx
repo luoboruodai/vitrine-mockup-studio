@@ -8,11 +8,15 @@ import {
   type ReactNode,
 } from 'react';
 import { clsx } from 'clsx';
+import { Tooltip } from './Tooltip';
 
 export interface SegmentedOption<T extends string> {
   value: T;
   label: string;
   icon?: ReactNode;
+  disabled?: boolean;
+  /** role="tablist" 时可指向对应 tabpanel 的 id */
+  panelId?: string;
 }
 
 export interface SegmentedProps<T extends string> {
@@ -22,11 +26,23 @@ export interface SegmentedProps<T extends string> {
   size?: 'sm' | 'md';
   disabled?: boolean;
   className?: string;
+  /** radiogroup（默认，设值）；tablist（切换内容页，配 role="tab"）；group（aria-pressed 按钮组） */
+  role?: 'radiogroup' | 'tablist' | 'group';
+  /** 分组可访问名称（说明本控件设置什么） */
+  ariaLabel?: string;
 }
 
 interface ThumbRect {
   x: number;
-  w: number;
+  scaleX: number;
+  baseW: number;
+}
+
+/** 仅当文字真的被省略号截断时提示全文（kubai 029 §1c） */
+function textTruncated(btn: HTMLElement): boolean {
+  const textEl = btn.querySelector<HTMLElement>('.af-segmented__text');
+  const el = textEl ?? btn;
+  return el.scrollWidth > el.clientWidth + 1;
 }
 
 export function Segmented<T extends string>({
@@ -36,23 +52,36 @@ export function Segmented<T extends string>({
   size = 'md',
   disabled = false,
   className,
+  role = 'radiogroup',
+  ariaLabel,
 }: SegmentedProps<T>): JSX.Element {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const btnRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [thumb, setThumb] = useState<ThumbRect | null>(null);
 
   const activeIndex = options.findIndex((o) => o.value === value);
+  const enabledFlags = options.map((o) => !disabled && !o.disabled);
+  const fallbackTabIndex = options.findIndex((_, i) => enabledFlags[i]);
 
   const measure = useCallback((): void => {
-    const root = rootRef.current;
-    const btn = activeIndex >= 0 ? btnRefs.current[activeIndex] : null;
-    if (!root || !btn) {
+    const activeBtn = activeIndex >= 0 ? btnRefs.current[activeIndex] : null;
+    if (!activeBtn) {
       setThumb(null);
       return;
     }
-    const rootRect = root.getBoundingClientRect();
-    const btnRect = btn.getBoundingClientRect();
-    setThumb({ x: btnRect.left - rootRect.left, w: btnRect.width });
+    let maxW = 1;
+    for (const b of btnRefs.current) {
+      if (b) maxW = Math.max(maxW, b.offsetWidth);
+    }
+    const w = activeBtn.offsetWidth;
+    /* offsetLeft 相对 offsetParent 的 padding box，与绝对定位 left: 0 同一坐标系（消除 1px 边框偏差） */
+    const x = activeBtn.offsetLeft;
+    const scaleX = w / maxW;
+    setThumb((prev) =>
+      prev && prev.x === x && prev.baseW === maxW && Math.abs(prev.scaleX - scaleX) < 0.0001
+        ? prev
+        : { x, scaleX, baseW: maxW },
+    );
   }, [activeIndex]);
 
   useLayoutEffect(() => {
@@ -61,38 +90,57 @@ export function Segmented<T extends string>({
     if (!root || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(measure);
     ro.observe(root);
+    for (const b of btnRefs.current) {
+      if (b) ro.observe(b);
+    }
     return () => ro.disconnect();
   }, [measure, options.length, size]);
 
   const selectAt = (index: number): void => {
     const opt = options[index];
-    if (!opt || disabled) return;
-    onChange(opt.value);
+    if (!opt || disabled || opt.disabled) return;
+    if (opt.value !== value) onChange(opt.value);
     btnRefs.current[index]?.focus();
   };
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (disabled || options.length === 0) return;
-    const cur = activeIndex >= 0 ? activeIndex : 0;
+    const focusedIdx = btnRefs.current.indexOf(document.activeElement as HTMLButtonElement);
+    const cur = focusedIdx >= 0 ? focusedIdx : activeIndex >= 0 ? activeIndex : 0;
+
+    const findNext = (step: 1 | -1): number | null => {
+      for (let i = 1; i <= options.length; i += 1) {
+        const idx = (cur + step * i + options.length * 2) % options.length;
+        if (enabledFlags[idx]) return idx;
+      }
+      return null;
+    };
+
     let next: number | null = null;
     switch (e.key) {
       case 'ArrowRight':
       case 'ArrowDown':
-        next = (cur + 1) % options.length;
+        next = findNext(1);
         break;
       case 'ArrowLeft':
       case 'ArrowUp':
-        next = (cur - 1 + options.length) % options.length;
+        next = findNext(-1);
         break;
       case 'Home':
-        next = 0;
+        next = options.findIndex((_, i) => enabledFlags[i]);
         break;
       case 'End':
-        next = options.length - 1;
+        for (let i = options.length - 1; i >= 0; i -= 1) {
+          if (enabledFlags[i]) {
+            next = i;
+            break;
+          }
+        }
         break;
       default:
         return;
     }
+    if (next === null || next < 0) return;
     e.preventDefault();
     selectAt(next);
   };
@@ -100,7 +148,8 @@ export function Segmented<T extends string>({
   return (
     <div
       ref={rootRef}
-      role="radiogroup"
+      role={role}
+      aria-label={ariaLabel}
       className={clsx('af-segmented', size === 'sm' && 'af-segmented--sm', className)}
       data-disabled={disabled ? 'true' : 'false'}
       onKeyDown={onKeyDown}
@@ -110,25 +159,34 @@ export function Segmented<T extends string>({
         aria-hidden="true"
         style={{
           opacity: thumb ? 1 : 0,
-          width: thumb ? `${thumb.w}px` : 0,
-          transform: thumb ? `translateX(${thumb.x}px)` : 'translateX(0px)',
+          width: thumb ? `${thumb.baseW}px` : 0,
+          transform: thumb
+            ? `translateX(${thumb.x}px) scaleX(${thumb.scaleX})`
+            : 'translateX(0px)',
         }}
       />
       {options.map((opt, i) => {
         const checked = opt.value === value;
-        return (
+        const itemDisabled = disabled || Boolean(opt.disabled);
+        const roleProps =
+          role === 'tablist'
+            ? { role: 'tab' as const, 'aria-selected': checked, 'aria-controls': opt.panelId }
+            : role === 'group'
+              ? { 'aria-pressed': checked }
+              : { role: 'radio' as const, 'aria-checked': checked };
+
+        const btn = (
           <button
-            key={opt.value}
             ref={(el) => {
               btnRefs.current[i] = el;
             }}
             type="button"
-            role="radio"
-            aria-checked={checked}
-            tabIndex={checked || (activeIndex < 0 && i === 0) ? 0 : -1}
-            disabled={disabled}
-            title={opt.label}
-            onClick={() => onChange(opt.value)}
+            {...roleProps}
+            tabIndex={!itemDisabled && (checked || (activeIndex < 0 && i === fallbackTabIndex)) ? 0 : -1}
+            disabled={itemDisabled}
+            onClick={() => {
+              if (!itemDisabled) onChange(opt.value);
+            }}
           >
             {opt.icon !== undefined && (
               <span className="af-segmented__icon" aria-hidden="true">
@@ -137,6 +195,12 @@ export function Segmented<T extends string>({
             )}
             <span className="af-segmented__text">{opt.label}</span>
           </button>
+        );
+
+        return (
+          <Tooltip key={opt.value} content={opt.label} isTruncated={textTruncated}>
+            {btn}
+          </Tooltip>
         );
       })}
     </div>

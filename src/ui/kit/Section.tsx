@@ -13,6 +13,7 @@ export interface SectionProps {
 /**
  * 可折叠分组：旋转小三角 + grid-template-rows 高度过渡。
  * right 区域与折叠触发器并列（避免把按钮嵌进 button 里）。
+ * 收起时通过原生 inert 阻断内部控件 Tab 聚焦与读屏触达（kubai 027 §2g、015）。
  */
 export function Section({
   title,
@@ -43,7 +44,7 @@ export function Section({
           <div className="af-section__right">{right}</div>
         )}
       </div>
-      <div className="af-section__body" id={bodyId} aria-hidden={!open}>
+      <div className="af-section__body" id={bodyId} inert={!open}>
         <div className="af-section__inner">
           <div className="af-section__content">{children}</div>
         </div>

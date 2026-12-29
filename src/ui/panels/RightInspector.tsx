@@ -2,6 +2,7 @@
  * S11 `ui-panels` — 右侧属性检查器：对象 | 场景 | 文字
  */
 
+import { useEffect, useRef } from 'react';
 import type React from 'react';
 import { Box, Sun, Type } from 'lucide-react';
 import { useSceneStore } from '@/store/sceneStore';
@@ -10,45 +11,102 @@ import { Segmented } from '@/ui/kit';
 import { ObjectTab } from './inspector/ObjectTab';
 import { SceneTab } from './inspector/SceneTab';
 import { TextTab } from './inspector/TextTab';
+import { isEditableTarget } from './hooks';
 
-const TAB_OPTIONS: { value: InspectorTab; label: string; icon: React.ReactNode }[] = [
-  { value: 'object', label: '对象', icon: <Box size={13} /> },
-  { value: 'scene', label: '场景', icon: <Sun size={13} /> },
-  { value: 'text', label: '文字', icon: <Type size={13} /> },
+const PANEL_ID = 'af-right-inspector-tabpanel';
+
+const TAB_OPTIONS: { value: InspectorTab; label: string; icon: React.ReactNode; panelId: string }[] = [
+  { value: 'object', label: '对象', icon: <Box size={14} />, panelId: PANEL_ID },
+  { value: 'scene', label: '场景', icon: <Sun size={14} />, panelId: PANEL_ID },
+  { value: 'text', label: '文字', icon: <Type size={14} />, panelId: PANEL_ID },
 ];
 
-export function RightInspector(): React.JSX.Element | null {
+const TAB_ORDER: InspectorTab[] = ['object', 'scene', 'text'];
+
+function useTabEnterDirection(value: InspectorTab): 1 | -1 {
+  const index = Math.max(0, TAB_ORDER.indexOf(value));
+  const prevRef = useRef(index);
+  const direction: 1 | -1 = index >= prevRef.current ? 1 : -1;
+
+  useEffect(() => {
+    prevRef.current = index;
+  }, [index]);
+
+  return direction;
+}
+
+export function RightInspector(): React.JSX.Element {
   const open = useSceneStore((s) => s.inspectorOpen);
   const hudHidden = useSceneStore((s) => s.hudHidden);
   const tab = useSceneStore((s) => s.inspectorTab);
   const setUI = useSceneStore((s) => s.setUI);
 
-  if (!open || hudHidden) return null;
+  const visible = open && !hudHidden;
+  const asideRef = useRef<HTMLElement>(null);
+  const wasVisibleRef = useRef(visible);
+  const enterDirection = useTabEnterDirection(tab);
+
+  useEffect(() => {
+    if (wasVisibleRef.current && !visible) {
+      const active = document.activeElement;
+      if (!asideRef.current?.contains(active) && active !== document.body) {
+        wasVisibleRef.current = visible;
+        return;
+      }
+      const selector = hudHidden
+        ? '.af-hud-restore button'
+        : '.af-topbar-toggle-slot--inspector > button';
+      document.querySelector<HTMLButtonElement>(selector)?.focus();
+    }
+    wasVisibleRef.current = visible;
+  }, [visible, hudHidden]);
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || e.nativeEvent.isComposing) return;
+    if (isEditableTarget(e.target)) return;
+    if (document.querySelector('[aria-modal="true"], dialog[open]')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setUI({ inspectorOpen: false });
+  };
 
   return (
-    <aside className="af-inspector" aria-label="属性检查器">
-      <div
-        style={{
-          padding: '10px 10px 8px',
-          borderBottom: '1px solid var(--af-line)',
-          position: 'sticky',
-          top: 0,
-          zIndex: 2,
-          background: 'var(--af-surface)',
-        }}
-      >
+    <aside
+      ref={asideRef}
+      className="af-inspector"
+      data-open={visible}
+      aria-hidden={!visible}
+      inert={!visible}
+      aria-label="属性检查器"
+      onKeyDown={handleKeyDown}
+    >
+      <div className="af-panel-tabs-bar">
         <Segmented
           size="sm"
+          role="tablist"
+          ariaLabel="检查器面板"
+          className="af-panel-tabs"
           value={tab}
           options={TAB_OPTIONS}
           onChange={(next) => setUI({ inspectorTab: next })}
         />
       </div>
 
-      <div style={{ padding: 10, overflowY: 'auto', flex: 1, minHeight: 0 }}>
-        {tab === 'object' && <ObjectTab />}
-        {tab === 'scene' && <SceneTab />}
-        {tab === 'text' && <TextTab />}
+      <div
+        className="af-panel-tabs__panel af-scroll af-right-inspector-tabpanel"
+        role="tabpanel"
+        id={PANEL_ID}
+        aria-label={`${TAB_OPTIONS.find((opt) => opt.value === tab)?.label ?? ''}面板`}
+      >
+        <div
+          key={tab}
+          className="af-panel-tabs__content"
+          style={{ '--af-tab-enter-x': `${enterDirection * 8}px` } as React.CSSProperties}
+        >
+          {tab === 'object' && <ObjectTab />}
+          {tab === 'scene' && <SceneTab />}
+          {tab === 'text' && <TextTab />}
+        </div>
       </div>
     </aside>
   );

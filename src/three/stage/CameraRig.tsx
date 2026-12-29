@@ -228,7 +228,7 @@ export function CameraRig() {
       enableDamping
       dampingFactor={0.08}
       minDistance={15}
-      maxDistance={400}
+      maxDistance={600}
       enablePan
       onStart={handleStart}
       onEnd={handleEnd}

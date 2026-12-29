@@ -52,12 +52,12 @@ export const CATEGORY_OPTIONS: Option<string>[] = [
 
 /** 文字排版字体（值写入 TextLayer.fontFamily） */
 export const FONT_OPTIONS: Option[] = [
-  { value: 'Space Grotesk', label: 'Space Grotesk · 几何无衬线' },
-  { value: 'Playfair Display', label: 'Playfair Display · 杂志衬线' },
-  { value: 'Bebas Neue', label: 'Bebas Neue · 窄体标题' },
-  { value: 'Inter', label: 'Inter · 中性正文' },
-  { value: 'Roboto Mono', label: 'Roboto Mono · 等宽规格' },
-  { value: 'Noto Sans SC', label: '思源黑体 · 中文' },
+  { value: 'Space Grotesk', label: 'Space Grotesk' },
+  { value: 'Playfair Display', label: 'Playfair Display' },
+  { value: 'Bebas Neue', label: 'Bebas Neue' },
+  { value: 'Inter', label: 'Inter' },
+  { value: 'Roboto Mono', label: 'Roboto Mono' },
+  { value: 'Noto Sans SC', label: '思源黑体' },
 ];
 
 /** 将 fontFamily 映射为带回退的 CSS 字体栈 */
@@ -91,12 +91,12 @@ export interface TextStyleTemplate {
   layer: Partial<TextLayer>;
 }
 
-/** 一键文字风格模板：杂志标题 / Y2K 贴纸 / 规格表 / 极简署名 */
+/** 文字风格模板：杂志标题 / Y2K 贴纸 / 规格表 / 极简署名 */
 export const TEXT_STYLE_TEMPLATES: TextStyleTemplate[] = [
   {
     id: 'magazine',
     label: '杂志标题',
-    blurb: '衬线大字 · 独立刊物封面',
+    blurb: '衬线大标题',
     layer: {
       name: '杂志标题',
       text: 'THE\nART ISSUE',
@@ -119,7 +119,7 @@ export const TEXT_STYLE_TEMPLATES: TextStyleTemplate[] = [
   {
     id: 'y2k',
     label: 'Y2K 贴纸',
-    blurb: '酸柠底衬 · 微倾斜',
+    blurb: '窄体贴纸字',
     layer: {
       name: 'Y2K 贴纸',
       text: 'NEW DROP',
@@ -145,7 +145,7 @@ export const TEXT_STYLE_TEMPLATES: TextStyleTemplate[] = [
   {
     id: 'spec',
     label: '规格表',
-    blurb: '等宽小字 · 幽灵模特标注',
+    blurb: '等宽参数标注',
     layer: {
       name: '规格表',
       text: 'SPEC / 01\nFABRIC   100% COTTON\nPRINT    SILKSCREEN\nFIT      OVERSIZE',
@@ -168,10 +168,10 @@ export const TEXT_STYLE_TEMPLATES: TextStyleTemplate[] = [
   {
     id: 'signature',
     label: '极简署名',
-    blurb: '宽字距 · 底部署名',
+    blurb: '底部小字署名',
     layer: {
       name: '极简署名',
-      text: 'ART FAN STUDIO — 2025',
+      text: 'VITRINE',
       fontFamily: 'Inter',
       fontSize: 18,
       fontWeight: 500,

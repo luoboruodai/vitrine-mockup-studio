@@ -6,6 +6,7 @@ import { Slider } from './Slider';
 import { ColorField } from './ColorField';
 import { Toggle } from './Toggle';
 import { SelectField } from './SelectField';
+import { Segmented } from './Segmented';
 import { TextField } from './TextField';
 
 export interface ParamControlsProps {
@@ -17,6 +18,31 @@ export interface ParamControlsProps {
 }
 
 const FALLBACK_GROUP = '基础参数';
+
+/** 预估 11px 字阶下标签文本宽度（全角按 11.5px、半角按 6.5px） */
+function estimateLabelWidth(label: string): number {
+  let w = 0;
+  for (const ch of label) {
+    const cp = ch.codePointAt(0) ?? 0;
+    w += cp > 0xff ? 11.5 : 6.5;
+  }
+  return w;
+}
+
+/**
+ * kubai 020 §1c：2–5 个短选项用分段控件，其余保留原生 select。
+ * 同时校验预估总宽能放进约 276px 检查器列宽，且 4–5 项标签不超过 4 个汉字宽。
+ */
+function canUseSegmented(options: { label: string }[]): boolean {
+  const n = options.length;
+  if (n < 2 || n > 5) return false;
+  const widths = options.map((o) => estimateLabelWidth(o.label));
+  const maxLabel = Math.max(...widths);
+  const totalWidth = widths.reduce((sum, w) => sum + w + 12, 0) + 6;
+  if (totalWidth > 272) return false;
+  if (n <= 3) return maxLabel <= 96;
+  return maxLabel <= 48;
+}
 
 /**
  * 声明式参数渲染器（契约 §3.6 核心复用组件）：
@@ -81,17 +107,34 @@ export function ParamControls({
             onChange={(v) => onChange(spec.key, v)}
           />
         );
-      case 'select':
+      case 'select': {
+        const value = typeof raw === 'string' ? raw : spec.default;
+        if (canUseSegmented(spec.options)) {
+          return (
+            <div className="af-field" key={spec.key}>
+              <span className="af-label">{spec.label}</span>
+              <Segmented
+                size="sm"
+                value={value}
+                options={spec.options}
+                onChange={(v) => onChange(spec.key, v)}
+                disabled={disabled}
+                ariaLabel={spec.label}
+              />
+            </div>
+          );
+        }
         return (
           <SelectField
             key={spec.key}
             label={spec.label}
-            value={typeof raw === 'string' ? raw : spec.default}
+            value={value}
             options={spec.options}
             disabled={disabled}
             onChange={(v) => onChange(spec.key, v)}
           />
         );
+      }
       case 'text':
         return (
           <TextField

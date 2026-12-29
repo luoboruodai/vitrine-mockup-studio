@@ -1,6 +1,8 @@
 /**
- * kit 内部数值工具（不对外导出）
+ * kit 内部数值与交互工具
  */
+
+import { useEffect, useRef, useState } from 'react';
 
 export function clamp(v: number, min: number, max: number): number {
   if (Number.isNaN(v)) return min;
@@ -53,3 +55,50 @@ export const FOCUSABLE_SELECTOR = [
   'textarea:not([disabled])',
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
+
+/** 过滤当前真正可见且未被 inert 冻结的可聚焦元素 */
+export function visibleFocusable(root: HTMLElement, selector = FOCUSABLE_SELECTOR): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(selector)).filter(
+    (el) => el.getClientRects().length > 0 && !el.closest('[inert]'),
+  );
+}
+
+/**
+ * 延迟显示 + 最短驻留（kubai 017 §1b/§2）：
+ * active 持续满 delayMs 才置 true，一旦置 true 至少保持 minMs，避免快速任务闪烁。
+ */
+export function useDelayedFlag(active: boolean, delayMs = 300, minMs = 500): boolean {
+  const [visible, setVisible] = useState(false);
+  const shownAtRef = useRef(0);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    if (active) {
+      if (visible) return undefined;
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = null;
+        shownAtRef.current = Date.now();
+        setVisible(true);
+      }, delayMs);
+    } else if (visible) {
+      const elapsed = Date.now() - shownAtRef.current;
+      const remaining = Math.max(0, minMs - elapsed);
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = null;
+        setVisible(false);
+      }, remaining);
+    }
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+  }, [active, delayMs, minMs, visible]);
+
+  return visible;
+}

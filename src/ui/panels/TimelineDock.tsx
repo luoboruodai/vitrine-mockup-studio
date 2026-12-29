@@ -14,13 +14,14 @@ import { PlaybackCapsule } from './timeline/PlaybackCapsule';
 import { TimelineToolbar } from './timeline/TimelineToolbar';
 import { TimelineTracks } from './timeline/TimelineTracks';
 
-export function TimelineDock(): React.JSX.Element | null {
+export function TimelineDock(): React.JSX.Element {
   const hudHidden = useSceneStore((s) => s.hudHidden);
   const expanded = useSceneStore((s) => s.timelineExpanded);
+  const sidebarOpen = useSceneStore((s) => s.sidebarOpen);
+  const inspectorOpen = useSceneStore((s) => s.inspectorOpen);
   const objects = useSceneStore((s) => s.objects);
   const textLayers = useSceneStore((s) => s.textLayers);
   const setUI = useSceneStore((s) => s.setUI);
-  const toast = useSceneStore((s) => s.toast);
 
   const [kfPath, setKfPath] = useState<string>('camera.position');
 
@@ -35,8 +36,6 @@ export function TimelineDock(): React.JSX.Element | null {
     [objects, textLayers, expanded],
   );
 
-  if (hudHidden) return null;
-
   const applyMotionPreset = (id: string) => {
     const preset = motionPresets.find((p) => p.id === id);
     if (!preset) return;
@@ -48,41 +47,37 @@ export function TimelineDock(): React.JSX.Element | null {
       simple: { ...st.timeline.simple, enabled: false },
     });
     st.setPlayhead(0);
-    const kfCount = built.reduce((n, t) => n + t.keyframes.length, 0);
-    toast(`已应用运镜「${preset.nameZh}」：${built.length} 条轨道 / ${kfCount} 个关键帧`, 'success');
   };
+
+  const timelineOpen = expanded && !hudHidden;
+  const layerStyle = {
+    '--af-timeline-left-space': sidebarOpen ? 'var(--af-sidebar-w)' : '0px',
+    '--af-timeline-right-space': inspectorOpen ? 'var(--af-inspector-w)' : '0px',
+  } as React.CSSProperties;
 
   return (
     <>
-      {expanded && (
+      <div className="af-timeline-layer" style={layerStyle}>
         <section
           className="af-timeline"
+          data-open={timelineOpen}
+          aria-hidden={!timelineOpen}
+          inert={!timelineOpen}
           aria-label="高级时间轴"
-          style={{
-            position: 'fixed',
-            left: '50%',
-            transform: 'translateX(-50%)',
-            bottom: 62,
-            width: 'min(880px, calc(100vw - 32px))',
-            zIndex: 30,
-            borderRadius: 'var(--af-radius-lg)',
-            border: '1px solid var(--af-line-strong)',
-            background: 'var(--af-surface)',
-            boxShadow: 'var(--af-shadow-hud)',
-            overflow: 'hidden',
-          }}
         >
           <TimelineToolbar animatable={animatable} kfPath={kfPath} onChangePath={setKfPath} />
           <TimelineTracks />
         </section>
-      )}
+      </div>
 
-      <PlaybackCapsule
-        expanded={expanded}
-        motionPresets={motionPresets}
-        onApplyMotion={applyMotionPreset}
-        onToggleExpand={() => setUI({ timelineExpanded: !expanded })}
-      />
+      <div className="af-hud-bottom-shell" data-open={!hudHidden} inert={hudHidden}>
+        <PlaybackCapsule
+          expanded={expanded}
+          motionPresets={motionPresets}
+          onApplyMotion={applyMotionPreset}
+          onToggleExpand={() => setUI({ timelineExpanded: !expanded })}
+        />
+      </div>
     </>
   );
 }

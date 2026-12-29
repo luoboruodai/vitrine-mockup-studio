@@ -15,14 +15,15 @@
   --af-line-strong: #3a3a46;
   --af-text: #f2efe9;
   --af-text-dim: #9b978f;
-  --af-text-mute: #66635d;
+  /* 弱化文字 ≥5:1 对比度（墨底/表面/玻璃上均过 WCAG AA） */
+  --af-text-mute: #8f8b83;
   --af-accent: #d8ff4a;
   --af-accent-ink: #111208;
   --af-warm: #e8dcc8;
   --af-danger: #ff6b5b;
 
-  /* ── 毛玻璃材质（面板浮于画布之上，非死黑）──────────────── */
-  --af-glass: rgba(18, 18, 22, 0.72);
+  /* ── 毛玻璃材质（面板浮于画布之上，非死黑；提密度保亮底对比）── */
+  --af-glass: rgba(18, 18, 22, 0.86);
   --af-glass-strong: rgba(20, 20, 25, 0.88);
   --af-glass-soft: rgba(28, 28, 34, 0.56);
   --af-fill: rgba(242, 239, 233, 0.045);
@@ -112,13 +113,27 @@
   --af-shadow-modal: 0 24px 72px rgba(0, 0, 0, 0.62);
   --af-shadow-pop: 0 6px 20px rgba(0, 0, 0, 0.45);
 
-  /* ── 动效（契约 §4，时长 180~260ms）─────────────────────── */
-  --af-ease: cubic-bezier(0.2109, 0, 1, 0.1595);
-  --af-dur-fast: 180ms;
+  /* ── 动效（kubai 011：按角色定曲线与时长，退场更短）────────── */
+  --af-ease-out: cubic-bezier(0, 0, .58, 1);
+  --af-ease-out-strong: cubic-bezier(.22, 1, .36, 1);
+  --af-ease-in: cubic-bezier(.42, 0, 1, 1);
+  --af-ease-in-out: cubic-bezier(.42, 0, .58, 1);
+  /* 兼容别名：旧引用指向屏内移动曲线，新代码按角色引用上方四条 */
+  --af-ease: var(--af-ease-in-out);
+  /* 时长刻度：hover/press 120ms、小件 180ms、弹窗 260ms；退场约 65% */
+  --af-dur-micro: 120ms;
+  --af-dur-sm: 180ms;
+  --af-dur-md: 260ms;
+  --af-dur-exit-sm: 160ms;
+  --af-dur-exit-md: 180ms;
+  --af-dur-expand: 280ms;
+  --af-dur-collapse: 200ms;
+  /* 旧时长 token 保留兼容（base.css / panels.css 仍在引用） */
+  --af-dur-fast: var(--af-dur-sm);
   --af-dur-base: 210ms;
-  --af-dur-slow: 260ms;
+  --af-dur-slow: var(--af-dur-md);
 
-  /* ── z-index 层级表 ─────────────────────────────────────── */
+  /* ── z-index 层级表（toast/tooltip 高于 modal，弹层另有 top layer）── */
   --af-z-canvas: 0;
   --af-z-text-layer: 20;
   --af-z-drawer: 40;
@@ -126,8 +141,9 @@
   --af-z-hud: 50;
   --af-z-drawer-overlay: 55;
   --af-z-popover: 60;
-  --af-z-toast: 80;
   --af-z-modal: 90;
+  --af-z-toast: 95;
+  --af-z-tooltip: 96;
   --af-z-max: 100;
 
   /* ── 纸张 / 胶片微噪点（内联 SVG feTurbulence，离线可用）── */

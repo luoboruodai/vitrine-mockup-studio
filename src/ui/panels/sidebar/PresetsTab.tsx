@@ -1,17 +1,92 @@
 /**
- * S11 `ui-panels` — 左侧栏「预设」页：官方预设（静态/动态）+ 用户预设（保存/删除）
+ * S11 `ui-panels` — 左侧栏「预设」页：官方预设（静态/动态）+ 用户预设（localStorage 持久化 / 真实画布缩略图）
  */
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { BookmarkPlus, Check, Film, Image as ImageIcon, Trash, X } from 'lucide-react';
-import type { ScenePreset } from '@/types/scene';
+import type { ScenePreset, SceneSnapshot } from '@/types/scene';
 import { useSceneStore } from '@/store/sceneStore';
-import { Button, IconButton, Section } from '@/ui/kit';
+import { getActiveCanvas } from '@/three/stage';
+import { IconButton, Section } from '@/ui/kit';
 import { useOfficialPresets } from '../hooks';
+
+/** 用户预设持久化键（仅存非官方预设，不影响 .vitrine.json version: 1 契约） */
+export const USER_PRESETS_STORAGE_KEY = 'vitrine:user-presets:v1';
 
 function isImageThumb(thumb: string): boolean {
   return /^(data:|blob:|https?:|file:|\/)/.test(thumb);
+}
+
+function isValidStoredPreset(raw: unknown): raw is ScenePreset {
+  if (!raw || typeof raw !== 'object') return false;
+  const p = raw as Partial<ScenePreset>;
+  if (typeof p.id !== 'string' || !p.id || p.official === true) return false;
+  const name = p.nameZh || p.name;
+  if (typeof name !== 'string' || !name.trim()) return false;
+  const snap = p.snapshot as SceneSnapshot | undefined;
+  if (!snap || typeof snap !== 'object' || !Array.isArray(snap.objects) || !snap.camera || !snap.backdrop) {
+    return false;
+  }
+  return true;
+}
+
+function normalizeStoredPreset(p: ScenePreset): ScenePreset {
+  const name = (p.nameZh || p.name || '未命名预设').trim();
+  return {
+    ...p,
+    name,
+    nameZh: name,
+    official: false,
+    category: p.category === 'animated' ? 'animated' : 'static',
+    thumbnail: typeof p.thumbnail === 'string' ? p.thumbnail : '',
+    tags: Array.isArray(p.tags) ? p.tags.filter((t): t is string => typeof t === 'string') : [],
+  };
+}
+
+function readStoredUserPresets(): ScenePreset[] {
+  try {
+    const raw = window.localStorage.getItem(USER_PRESETS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(isValidStoredPreset).map(normalizeStoredPreset);
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredUserPresets(presets: ScenePreset[]): boolean {
+  try {
+    window.localStorage.setItem(USER_PRESETS_STORAGE_KEY, JSON.stringify(presets));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 用 @/three/stage 的活跃 WebGL 画布抓真实 3D 渲染缩略图（缩至 320px 宽 webp dataURL） */
+function captureStageThumbnail(): string | null {
+  try {
+    const src = getActiveCanvas();
+    if (!src || src.width === 0 || src.height === 0) return null;
+    const targetW = 320;
+    const targetH = Math.max(1, Math.round((src.height / src.width) * targetW));
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.fillStyle = '#141418';
+    ctx.fillRect(0, 0, targetW, targetH);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(src, 0, 0, targetW, targetH);
+    const webp = canvas.toDataURL('image/webp', 0.82);
+    return webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/png');
+  } catch {
+    return null;
+  }
 }
 
 function PresetCard({
@@ -24,99 +99,93 @@ function PresetCard({
   onDelete?: (p: ScenePreset) => void;
 }): React.JSX.Element {
   return (
-    <div
-      className="af-card"
-      role="button"
-      tabIndex={0}
-      onClick={() => onApply(preset)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onApply(preset);
-        }
-      }}
-      style={{
-        cursor: 'pointer',
-        padding: 6,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 5,
-        position: 'relative',
-      }}
-      title={`应用预设「${preset.nameZh}」`}
-    >
-      <div
+    <div style={{ position: 'relative' }}>
+      <button
+        type="button"
+        className="af-card"
+        onClick={() => onApply(preset)}
+        title={`应用预设「${preset.nameZh}」`}
         style={{
-          height: 62,
-          borderRadius: 'calc(var(--af-radius) - 2px)',
-          overflow: 'hidden',
-          border: '1px solid var(--af-line)',
-          background: isImageThumb(preset.thumbnail)
-            ? 'var(--af-surface-2)'
-            : preset.thumbnail || 'linear-gradient(135deg,#1c1c22,#3a3a46)',
-          position: 'relative',
+          width: '100%',
+          cursor: 'pointer',
+          padding: 4,
+          gap: 4,
         }}
       >
-        {isImageThumb(preset.thumbnail) && (
-          <img
-            src={preset.thumbnail}
-            alt={preset.nameZh}
-            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-          />
-        )}
-        <span
-          style={{
-            position: 'absolute',
-            left: 5,
-            bottom: 5,
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 3,
-            fontSize: 9,
-            padding: '1px 6px',
-            borderRadius: 'var(--af-radius-pill)',
-            background: 'rgba(12,12,14,0.72)',
-            color: preset.category === 'animated' ? 'var(--af-accent)' : 'var(--af-text-dim)',
-            border: '1px solid var(--af-line)',
-          }}
-        >
-          {preset.category === 'animated' ? <Film size={9} /> : <ImageIcon size={9} />}
-          {preset.category === 'animated' ? '动态' : '静态'}
-        </span>
-        {onDelete && (
-          <div
-            style={{ position: 'absolute', top: 3, right: 3 }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <IconButton title="删除此预设" variant="pill" onClick={() => onDelete(preset)}>
-              <Trash size={11} />
-            </IconButton>
-          </div>
-        )}
-      </div>
-      <div
-        style={{
-          fontSize: 11.5,
-          fontWeight: 600,
-          color: 'var(--af-text)',
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap',
-        }}
-      >
-        {preset.nameZh}
-      </div>
-      {preset.tags.length > 0 && (
         <div
           style={{
-            fontSize: 10,
-            color: 'var(--af-text-mute)',
+            width: '100%',
+            aspectRatio: '16 / 10',
+            borderRadius: 'var(--af-radius-sm)',
+            overflow: 'hidden',
+            border: '1px solid var(--af-line)',
+            background: isImageThumb(preset.thumbnail)
+              ? 'var(--af-surface-2)'
+              : preset.thumbnail || 'var(--af-surface-2)',
+            position: 'relative',
+          }}
+        >
+          {isImageThumb(preset.thumbnail) && (
+            <img
+              src={preset.thumbnail}
+              alt={preset.nameZh}
+              draggable={false}
+              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+            />
+          )}
+          <span
+            style={{
+              position: 'absolute',
+              left: 4,
+              bottom: 4,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              fontSize: 'var(--af-text-2xs)',
+              padding: '1px 6px',
+              borderRadius: 'var(--af-radius-pill)',
+              background: 'rgba(12,12,14,0.72)',
+              color: preset.category === 'animated' ? 'var(--af-accent)' : 'var(--af-text-dim)',
+              border: '1px solid var(--af-line)',
+            }}
+          >
+            {preset.category === 'animated' ? <Film size={10} /> : <ImageIcon size={10} />}
+            {preset.category === 'animated' ? '动态' : '静态'}
+          </span>
+        </div>
+        <div
+          style={{
+            padding: preset.tags.length > 0 ? '0 4px' : '0 4px 4px',
+            fontSize: 'var(--af-text-sm)',
+            fontWeight: 500,
+            color: 'var(--af-text)',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
           }}
         >
-          {preset.tags.slice(0, 3).join(' · ')}
+          {preset.nameZh}
+        </div>
+        {preset.tags.length > 0 && (
+          <div
+            style={{
+              padding: '0 4px 4px',
+              fontSize: 'var(--af-text-2xs)',
+              color: 'var(--af-text-dim)',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {preset.tags[0]}
+          </div>
+        )}
+      </button>
+      {onDelete && (
+        <div style={{ position: 'absolute', top: 8, right: 8 }}>
+          <IconButton title="删除此预设" variant="pill" onClick={() => onDelete(preset)}>
+            <Trash size={11} />
+          </IconButton>
         </div>
       )}
     </div>
@@ -133,8 +202,39 @@ export function PresetsTab(): React.JSX.Element {
   const deleteUserPreset = useSceneStore((s) => s.deleteUserPreset);
   const toast = useSceneStore((s) => s.toast);
 
+  const [hydrated, setHydrated] = useState(false);
   const [saving, setSaving] = useState(false);
   const [draftName, setDraftName] = useState('');
+  const storageWarnedRef = useRef(false);
+
+  // 挂载时从 localStorage 水合用户预设（与内存中尚未落盘的非官方预设合并去重）
+  useEffect(() => {
+    const stored = readStoredUserPresets();
+    const inMemory = useSceneStore.getState().userPresets.filter((p) => !p.official);
+    const storedIds = new Set(stored.map((p) => p.id));
+    const merged = [...inMemory.filter((p) => !storedIds.has(p.id)), ...stored];
+    useSceneStore.setState({ userPresets: merged });
+    setHydrated(true);
+
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== USER_PRESETS_STORAGE_KEY) return;
+      useSceneStore.setState({ userPresets: readStoredUserPresets() });
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  // 保存 / 删除统一经 store.userPresets 变更后落盘，带容量异常保护
+  useEffect(() => {
+    if (!hydrated) return;
+    const ok = writeStoredUserPresets(userPresets);
+    if (!ok && !storageWarnedRef.current) {
+      storageWarnedRef.current = true;
+      toast('本机存储空间不足，新预设仅保留在本次会话中', 'error');
+    } else if (ok) {
+      storageWarnedRef.current = false;
+    }
+  }, [hydrated, userPresets, toast]);
 
   const staticPresets = official.filter((p) => p.category === 'static');
   const animatedPresets = official.filter((p) => p.category === 'animated');
@@ -144,7 +244,7 @@ export function PresetsTab(): React.JSX.Element {
     toast(`已应用预设「${p.nameZh}」`, 'success');
   };
 
-  const currentThumb = (): string => {
+  const fallbackBackdropThumb = (): string => {
     if (backdrop.mode === 'color') return backdrop.color;
     if (backdrop.mode === 'gradient' && backdrop.gradientStops.length >= 2) {
       const stops = [...backdrop.gradientStops]
@@ -155,19 +255,20 @@ export function PresetsTab(): React.JSX.Element {
         ? `radial-gradient(circle, ${stops})`
         : `linear-gradient(${backdrop.gradientAngle}deg, ${stops})`;
     }
-    return 'linear-gradient(135deg,#1c1c22,#3a3a46)';
+    return 'var(--af-surface-2)';
   };
 
   const commitSave = () => {
     const name = draftName.trim() || `${projectName} 预设`;
-    saveCurrentAsPreset(name, currentThumb());
+    const thumb = captureStageThumbnail() ?? fallbackBackdropThumb();
+    saveCurrentAsPreset(name, thumb);
     setDraftName('');
     setSaving(false);
-    toast(`已保存预设「${name}」`, 'success');
+    toast(`已保存预设「${name}」到本机`, 'success');
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       <Section
         title={`我的预设 (${userPresets.length})`}
         defaultOpen
@@ -198,7 +299,7 @@ export function PresetsTab(): React.JSX.Element {
                 if (e.key === 'Enter') commitSave();
                 if (e.key === 'Escape') setSaving(false);
               }}
-              style={{ flex: 1, minWidth: 0, height: 28, fontSize: 12 }}
+              style={{ flex: 1, minWidth: 0, height: 28, fontSize: 'var(--af-text-sm)' }}
             />
             <IconButton title="确认保存" variant="solid" onClick={commitSave}>
               <Check size={13} />
@@ -209,19 +310,19 @@ export function PresetsTab(): React.JSX.Element {
           </div>
         )}
         {userPresets.length === 0 ? (
-          <div className="af-empty" style={{ padding: '14px 8px' }}>
-            <div style={{ marginBottom: 8 }}>调好场景后，保存为自己的预设</div>
+          <div className="af-empty" style={{ padding: '16px 8px' }}>
+            <div style={{ marginBottom: 8 }}>调好场景后，保存为自己的预设（自动保存在本机）</div>
             {!saving && (
-              <Button
-                size="sm"
-                variant="ghost"
+              <button
+                type="button"
+                className="af-btn af-btn--ghost af-btn--sm"
                 onClick={() => {
                   setDraftName(`${projectName} 预设`);
                   setSaving(true);
                 }}
               >
                 保存当前为预设
-              </Button>
+              </button>
             )}
           </div>
         ) : (

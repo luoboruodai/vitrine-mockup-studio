@@ -25,3 +25,5 @@ export { Button, type ButtonProps, type ButtonVariant, type ButtonSize } from '.
 export { Modal, type ModalProps } from './Modal';
 export { ToastHost } from './ToastHost';
 export { ParamControls, type ParamControlsProps } from './ParamControls';
+export { Tooltip, type TooltipProps, type TooltipPlacement } from './Tooltip';
+export { useDelayedFlag } from './utils';

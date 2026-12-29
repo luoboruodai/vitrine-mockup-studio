@@ -13,6 +13,10 @@ export interface SelectFieldProps {
   onChange: (v: string) => void;
   disabled?: boolean;
   className?: string;
+  /** 无 label 时的可访问名称（说明选择什么，kubai 020 §2） */
+  ariaLabel?: string;
+  /** 直接附加到 <select> 上的类名 */
+  controlClassName?: string;
 }
 
 export function SelectField({
@@ -22,15 +26,17 @@ export function SelectField({
   onChange,
   disabled = false,
   className,
+  ariaLabel,
+  controlClassName,
 }: SelectFieldProps): JSX.Element {
   const id = useId();
   const control = (
     <select
       id={label ? id : undefined}
-      className={clsx('af-select', !label && className)}
+      className={clsx('af-select', controlClassName)}
       value={value}
       disabled={disabled}
-      aria-label={label ? undefined : '选择'}
+      aria-label={label ? undefined : ariaLabel ?? '选择'}
       onChange={(e) => onChange(e.target.value)}
     >
       {options.map((o) => (
@@ -41,7 +47,11 @@ export function SelectField({
     </select>
   );
 
-  if (!label) return control;
+  if (!label) {
+    return (
+      <div className={clsx('af-selectfield', 'af-selectfield--bare', className)}>{control}</div>
+    );
+  }
 
   return (
     <div className={clsx('af-selectfield', 'af-selectfield--inline', className)}>

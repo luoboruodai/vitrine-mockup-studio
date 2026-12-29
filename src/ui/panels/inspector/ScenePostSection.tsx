@@ -13,7 +13,7 @@ export function ScenePostSection(): React.JSX.Element {
   const patchBackdrop = useSceneStore((s) => s.patchBackdrop);
 
   return (
-    <Section title="后期调色" defaultOpen>
+    <Section title="后期调色" defaultOpen={false}>
       <Slider
         label="辉光"
         value={post.bloom}

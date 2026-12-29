@@ -48,7 +48,6 @@ function handleGlobalKeydown(e: KeyboardEvent): void {
     if (key === 'h' && e.shiftKey) {
       e.preventDefault();
       st.setUI({ hudHidden: !st.hudHidden });
-      st.toast(st.hudHidden ? '界面已隐藏，按 H 恢复' : '界面已恢复');
       return;
     }
     if (key === '/') {
@@ -58,11 +57,20 @@ function handleGlobalKeydown(e: KeyboardEvent): void {
     return;
   }
 
+  // 模态框打开期间跳过 Space / Delete / H / ? 等全局单键（Esc 交给 Modal 自己处理）
+  if (document.querySelector('dialog[open], [aria-modal="true"]')) return;
+
   if (isEditableTarget(e.target)) return;
 
   if (e.code === 'Space') {
-    // 按钮获得焦点时让浏览器原生处理点击
-    if (e.target instanceof HTMLElement && e.target.tagName === 'BUTTON') return;
+    // 仅键盘聚焦（:focus-visible）的按钮放行 Space 原生点击，避免鼠标点完按钮后空格误触发
+    if (
+      e.target instanceof HTMLElement &&
+      e.target.tagName === 'BUTTON' &&
+      e.target.matches(':focus-visible')
+    ) {
+      return;
+    }
     e.preventDefault();
     st.setPlaying(!st.timeline.playing);
     return;

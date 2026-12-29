@@ -1,13 +1,17 @@
 /**
- * S11 `ui-panels` — 底部收起态胶囊：动画开关 / 运镜预设 / 起始结束 / 播放 / 时长 / 展开
+ * S11 `ui-panels` — 底部收起态胶囊：动画开关 / 运镜预设菜单 / 起始结束 / 播放 / 时长 / 展开
+ *
+ * - Silent success：开关、设为起始/结束等画布可见的状态切换不再弹 toast
+ * - 点击执行类按钮后主动 blur，避免随后按空格误重复打点（#8）
+ * - 「运镜预设」是动作菜单而非值下拉：按钮名恒定，已有轨道时先给替换确认（可 ⌘Z 撤销）
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type React from 'react';
 import { ChevronDown, ChevronUp, Pause, Play, Repeat, RotateCcw, X } from 'lucide-react';
 import type { MotionPreset } from '@/anim';
 import { useSceneStore } from '@/store/sceneStore';
-import { IconButton, SelectField } from '@/ui/kit';
 import { clamp, formatSeconds } from '../animUtils';
 
 const divider: React.CSSProperties = {
@@ -34,7 +38,7 @@ function PlayheadReadout(): React.JSX.Element {
     <span
       style={{
         fontFamily: 'var(--af-font-mono)',
-        fontSize: 11.5,
+        fontSize: 'var(--af-text-xs)',
         color: 'var(--af-accent)',
         minWidth: 52,
         textAlign: 'right',
@@ -79,18 +83,281 @@ function DurationField(): React.JSX.Element {
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => {
+        e.stopPropagation();
         if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-        if (e.key === 'Escape') setDraft(String(duration));
+        if (e.key === 'Escape') {
+          setDraft(String(duration));
+          (e.target as HTMLInputElement).blur();
+        }
       }}
       style={{
         width: 52,
         height: 24,
         padding: '0 6px',
-        fontSize: 11.5,
+        fontSize: 'var(--af-text-xs)',
         fontFamily: 'var(--af-font-mono)',
         textAlign: 'center',
       }}
     />
+  );
+}
+
+function MotionPresetMenu({
+  motionPresets,
+  onApplyMotion,
+}: {
+  motionPresets: MotionPreset[];
+  onApplyMotion: (id: string) => void;
+}): React.JSX.Element {
+  const trackCount = useSceneStore((s) => s.timeline.tracks.length);
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState<MotionPreset | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; placement: 'top' | 'bottom' } | null>(
+    null,
+  );
+
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const confirmBtnRef = useRef<HTMLButtonElement>(null);
+  const cancelConfirmRef = useRef<HTMLButtonElement>(null);
+  const focusIndexOnOpenRef = useRef<number>(0);
+
+  const closeMenu = (restoreFocus: boolean): void => {
+    setOpen(false);
+    setPending(null);
+    if (restoreFocus) triggerRef.current?.focus({ preventScroll: true });
+  };
+
+  const openMenu = (focusIdx: number): void => {
+    focusIndexOnOpenRef.current = focusIdx;
+    setPending(null);
+    setOpen(true);
+  };
+
+  const applyNow = (preset: MotionPreset): void => {
+    onApplyMotion(preset.id);
+    closeMenu(false);
+    // 应用完运镜后释放按钮焦点，紧接着按空格即可预览刚生成的运镜
+    triggerRef.current?.blur();
+  };
+
+  const handlePickPreset = (preset: MotionPreset): void => {
+    const curCount = useSceneStore.getState().timeline.tracks.length;
+    if (curCount > 0) setPending(preset);
+    else applyNow(preset);
+  };
+
+  // 定位（菜单向上弹出，避免贴底被视口裁切；空间不足时向下翻转）
+  useLayoutEffect(() => {
+    if (!open) return;
+    const update = (): void => {
+      const trigger = triggerRef.current;
+      const pop = popRef.current;
+      if (!trigger || !pop) return;
+      const tr = trigger.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const w = Math.min(248, vw - 32);
+      const naturalH = pop.offsetHeight || 320;
+      const aboveRoom = tr.top - 8 - 64;
+      const belowRoom = vh - 16 - (tr.bottom + 8);
+      const placement: 'top' | 'bottom' =
+        aboveRoom >= naturalH ? 'top' : belowRoom >= naturalH ? 'bottom' : aboveRoom >= belowRoom ? 'top' : 'bottom';
+      const roomH = Math.max(140, placement === 'top' ? aboveRoom : belowRoom);
+      const usedH = Math.min(naturalH, roomH);
+      const top = placement === 'top' ? tr.top - 8 - usedH : tr.bottom + 8;
+      const left = clamp(tr.left, 16, Math.max(16, vw - w - 16));
+      setPos((prev) =>
+        prev && prev.left === left && prev.top === top && prev.placement === placement
+          ? prev
+          : { left, top, placement },
+      );
+    };
+    update();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    if (ro && popRef.current) ro.observe(popRef.current);
+    window.addEventListener('resize', update);
+    window.addEventListener('scroll', update, true);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', update);
+      window.removeEventListener('scroll', update, true);
+    };
+  }, [open, pending]);
+
+  // 打开后聚焦对应菜单项 / 确认按钮
+  useEffect(() => {
+    if (!open) return;
+    const raf = requestAnimationFrame(() => {
+      if (pending) {
+        cancelConfirmRef.current?.focus({ preventScroll: true });
+      } else {
+        const idx = Math.min(Math.max(0, focusIndexOnOpenRef.current), motionPresets.length - 1);
+        itemRefs.current[idx]?.focus({ preventScroll: true });
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [open, pending, motionPresets.length]);
+
+  // 外部点击与 Esc
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent): void => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (popRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
+      closeMenu(false);
+    };
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (pending) setPending(null);
+      else closeMenu(true);
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [open, pending]);
+
+  const onMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      closeMenu(true);
+      return;
+    }
+    if (pending) return;
+    const cur = itemRefs.current.findIndex((b) => b === document.activeElement);
+    let next: number | null = null;
+    if (e.key === 'ArrowDown') next = cur < 0 ? 0 : (cur + 1) % motionPresets.length;
+    else if (e.key === 'ArrowUp') next = cur < 0 ? motionPresets.length - 1 : (cur - 1 + motionPresets.length) % motionPresets.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = motionPresets.length - 1;
+    else return;
+    e.preventDefault();
+    itemRefs.current[next]?.focus({ preventScroll: true });
+  };
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="af-pill af-playback-pill"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="选择运镜预设生成关键帧轨道（会替换现有轨道）"
+        onClick={(e) => {
+          if (open) closeMenu(false);
+          else openMenu(0);
+          if (e.detail === 0) e.currentTarget.focus({ preventScroll: true });
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            openMenu(e.key === 'ArrowDown' ? 0 : Math.max(0, motionPresets.length - 1));
+          }
+        }}
+      >
+        运镜预设
+        <ChevronDown size={12} style={{ transition: 'transform 140ms cubic-bezier(0, 0, 0.58, 1)', transform: open ? 'rotate(180deg)' : 'none' }} />
+      </button>
+
+      {open &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={popRef}
+            role="menu"
+            aria-label="运镜预设"
+            className="af-motion-popover"
+            onKeyDown={onMenuKeyDown}
+            style={{
+              left: pos?.left ?? 16,
+              top: pos?.top ?? 80,
+              transformOrigin: `left ${pos?.placement === 'bottom' ? 'top' : 'bottom'}`,
+              visibility: pos ? 'visible' : 'hidden',
+            }}
+          >
+            {pending ? (
+              <div style={{ padding: 'var(--af-space-2)', display: 'flex', flexDirection: 'column', gap: 'var(--af-space-2)' }}>
+                <div style={{ fontSize: 'var(--af-text-sm)', color: 'var(--af-text)', lineHeight: 1.5 }}>
+                  用「{pending.nameZh}」替换现有 {trackCount} 条关键帧轨道？
+                </div>
+                <div style={{ fontSize: 'var(--af-text-xs)', color: 'var(--af-text-dim)' }}>
+                  替换后可按 ⌘Z 撤销恢复
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--af-space-2)', marginTop: 4 }}>
+                  <button
+                    ref={cancelConfirmRef}
+                    type="button"
+                    className="af-btn af-btn--ghost af-btn--sm"
+                    onClick={() => {
+                      setPending(null);
+                      itemRefs.current[0]?.focus({ preventScroll: true });
+                    }}
+                  >
+                    取消
+                  </button>
+                  <button
+                    ref={confirmBtnRef}
+                    type="button"
+                    className="af-btn af-btn--primary af-btn--sm"
+                    onClick={() => applyNow(pending)}
+                  >
+                    替换并应用
+                  </button>
+                </div>
+              </div>
+            ) : (
+              motionPresets.map((p, idx) => (
+                <button
+                  key={p.id}
+                  ref={(el) => {
+                    itemRefs.current[idx] = el;
+                  }}
+                  type="button"
+                  role="menuitem"
+                  className="af-motion-item"
+                  onClick={() => handlePickPreset(p)}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <span style={{ fontSize: 'var(--af-text-sm)', color: 'var(--af-text)' }}>{p.nameZh}</span>
+                    <span
+                      style={{
+                        fontFamily: 'var(--af-font-mono)',
+                        fontVariantNumeric: 'tabular-nums',
+                        fontSize: 'var(--af-text-2xs)',
+                        color: 'var(--af-text-dim)',
+                      }}
+                    >
+                      {p.duration.toFixed(1)}s
+                    </span>
+                  </span>
+                  {p.blurb && (
+                    <span
+                      style={{
+                        fontSize: 'var(--af-text-xs)',
+                        color: 'var(--af-text-dim)',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {p.blurb}
+                    </span>
+                  )}
+                </button>
+              ))
+            )}
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }
 
@@ -112,7 +379,6 @@ export function PlaybackCapsule({
   const recordSimpleStart = useSceneStore((s) => s.recordSimpleStart);
   const recordSimpleEnd = useSceneStore((s) => s.recordSimpleEnd);
   const clearSimple = useSceneStore((s) => s.clearSimple);
-  const toast = useSceneStore((s) => s.toast);
 
   const { simple } = timeline;
   const hasStart = Boolean(simple.startCamera);
@@ -129,119 +395,140 @@ export function PlaybackCapsule({
       <div className="af-pill-group" style={{ gap: 4 }}>
         <button
           type="button"
-          className={simple.enabled ? 'af-pill af-pill--active' : 'af-pill'}
+          className={simple.enabled ? 'af-pill af-pill--active af-playback-pill' : 'af-pill af-playback-pill'}
+          aria-pressed={simple.enabled}
           title="两点动画总开关"
-          onClick={() => {
-            const next = !simple.enabled;
-            patchTimeline({ simple: { ...simple, enabled: next } });
-            toast(next ? '两点动画已开启' : '两点动画已暂停（仅播放关键帧轨道）');
+          onClick={(e) => {
+            patchTimeline({ simple: { ...simple, enabled: !simple.enabled } });
+            e.currentTarget.blur();
           }}
         >
           动画
         </button>
 
         {motionPresets.length > 0 && (
-          <div style={{ width: 124 }} title="选择运镜预设，自动生成关键帧轨道">
-            <SelectField
-              value=""
-              options={[
-                { value: '', label: '运镜预设…' },
-                ...motionPresets.map((p) => ({ value: p.id, label: p.nameZh })),
-              ]}
-              onChange={(id) => {
-                if (id) onApplyMotion(id);
-              }}
-            />
-          </div>
+          <MotionPresetMenu motionPresets={motionPresets} onApplyMotion={onApplyMotion} />
         )}
 
         <div style={divider} />
 
         <button
           type="button"
-          className={hasStart ? 'af-pill af-pill--active' : 'af-pill'}
+          className={
+            hasStart
+              ? 'af-pill af-pill--active af-playback-pill af-playback-pill--point'
+              : 'af-pill af-playback-pill af-playback-pill--point'
+          }
+          aria-pressed={hasStart}
           title="记录当前相机与对象姿态为动画起始"
-          onClick={() => {
+          onClick={(e) => {
             recordSimpleStart();
             enableSimpleIfOff();
-            toast('已记录动画起始状态', 'success');
+            e.currentTarget.blur();
           }}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
         >
           <span style={dotStyle(hasStart)} />
           设为起始
         </button>
         <button
           type="button"
-          className={hasEnd ? 'af-pill af-pill--active' : 'af-pill'}
+          className={
+            hasEnd
+              ? 'af-pill af-pill--active af-playback-pill af-playback-pill--point'
+              : 'af-pill af-playback-pill af-playback-pill--point'
+          }
+          aria-pressed={hasEnd}
           title="记录当前相机与对象姿态为动画结束"
-          onClick={() => {
+          onClick={(e) => {
             recordSimpleEnd();
             enableSimpleIfOff();
-            toast('已记录动画结束状态', 'success');
+            e.currentTarget.blur();
           }}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
         >
           <span style={dotStyle(hasEnd)} />
           设为结束
         </button>
         {(hasStart || hasEnd) && (
-          <IconButton
+          <button
+            type="button"
+            className="af-icon-btn"
             title="清除起始 / 结束记录"
-            onClick={() => {
+            aria-label="清除起始 / 结束记录"
+            onClick={(e) => {
               clearSimple();
-              toast('已清除两点动画记录');
+              e.currentTarget.blur();
             }}
           >
             <X size={13} />
-          </IconButton>
+          </button>
         )}
 
         <div style={divider} />
 
-        <IconButton
+        <button
+          type="button"
+          className="af-icon-btn"
           title="回到起点"
-          onClick={() => {
+          aria-label="回到起点"
+          onClick={(e) => {
             setPlaying(false);
             setPlayhead(0);
+            e.currentTarget.blur();
           }}
         >
           <RotateCcw size={14} />
-        </IconButton>
-        <IconButton
+        </button>
+        <button
+          type="button"
+          className={timeline.playing ? 'af-icon-btn af-icon-btn--solid af-icon-btn--active' : 'af-icon-btn af-icon-btn--solid'}
           title={timeline.playing ? '暂停 (空格)' : '播放 (空格)'}
-          variant="solid"
-          active={timeline.playing}
-          onClick={() => setPlaying(!timeline.playing)}
+          aria-label={timeline.playing ? '暂停动画' : '播放动画'}
+          aria-pressed={timeline.playing}
+          onClick={(e) => {
+            setPlaying(!timeline.playing);
+            e.currentTarget.blur();
+          }}
         >
           {timeline.playing ? <Pause size={15} /> : <Play size={15} />}
-        </IconButton>
-        <IconButton
+        </button>
+        <button
+          type="button"
+          className={timeline.loop ? 'af-icon-btn af-icon-btn--active' : 'af-icon-btn'}
           title={timeline.loop ? '循环播放：开' : '循环播放：关'}
-          active={timeline.loop}
-          onClick={() => patchTimeline({ loop: !timeline.loop })}
+          aria-label="循环播放"
+          aria-pressed={timeline.loop}
+          onClick={(e) => {
+            patchTimeline({ loop: !timeline.loop });
+            e.currentTarget.blur();
+          }}
         >
           <Repeat size={14} />
-        </IconButton>
+        </button>
 
         <div style={divider} />
 
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '0 2px' }}>
           <PlayheadReadout />
-          <span style={{ color: 'var(--af-text-mute)', fontSize: 11 }}>/</span>
+          <span style={{ color: 'var(--af-text-mute)', fontSize: 'var(--af-text-xs)' }}>/</span>
           <DurationField />
-          <span style={{ color: 'var(--af-text-mute)', fontSize: 11 }}>s</span>
+          <span style={{ color: 'var(--af-text-mute)', fontSize: 'var(--af-text-xs)' }}>s</span>
         </div>
 
         <div style={divider} />
 
-        <IconButton
+        <button
+          type="button"
+          className={expanded ? 'af-icon-btn af-icon-btn--active' : 'af-icon-btn'}
           title={expanded ? '收起高级时间轴' : '展开高级时间轴'}
-          active={expanded}
-          onClick={onToggleExpand}
+          aria-label={expanded ? '收起高级时间轴' : '展开高级时间轴'}
+          aria-pressed={expanded}
+          onClick={(e) => {
+            onToggleExpand();
+            e.currentTarget.blur();
+          }}
         >
           {expanded ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
-        </IconButton>
+        </button>
       </div>
     </footer>
   );

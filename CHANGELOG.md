@@ -11,6 +11,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Apple Developer ID 正式签名与公证（notarization）、Windows 代码签名与自动更新（详见 README「路线图」）。
 
+## [1.1.0] - 2026-12-29
+
+### Changed
+
+- **点击样机默认改为切换而非叠加**：点击左侧样机卡片默认对当前选中主样机执行原地切换（无选中对象时退化为添加），不再每次点击都向画布中央叠加新对象；只有点击显式 `+`（添加到场景）次级入口才新增对象。原地切换保留原对象 `id`、数组位置、变换、可见性与自定义名称，贴图按「同槽位 ID → 同类型兼容槽位中宽高比最接近者」迁移，避免对象 `id` 变化导致时间轴轨道失联或换壳丢图。`set-*` 类 0 槽位展台点击时只替换场景中已有的 `set-*` 对象（若无则追加），不替换带图主产品。
+- **切换样机自动取景**：切换到外形尺度差异较大的模型时，相机按目标模型的推荐取景距离（`focusDistance`）同步调整 `position` / `target`（对准模型视觉中心、保留当前观察方向），不再停留在旧模型机位导致模型飞出画面或相机贴近表面。
+- **界面按 `kubai-design-tips` 全面精修**：统一数字读数等宽（`tabular-nums`）、按钮按压与悬停微动效、键盘焦点环、分段控件与 Modal 开合动效；优化主壳层布局节奏、侧栏样机卡信息层级与槽位宽高比可读性、检查器与媒体槽位分组、工具提示快捷键键帽与中文排版细节，收敛「AI 味」样式堆砌，保留「深夜画廊 × 独立杂志 × 陶土工作室」色彩基调与 `af-` 类名契约。
+
+### Added
+
+- **多样机一键排版**：场景包含 2 个及以上样机对象时，图层面板提供一键排版操作（并排 / 错落 / 扇形展开等布局），用于整理显式添加的多设备组合，无需手动逐个输入坐标。
+- **全局 `⌘V` / `Ctrl+V` 粘贴素材**：支持把剪贴板中的图片/视频直接粘贴到当前目标槽位（优先最近聚焦的媒体槽位，其次选中样机主槽位），自动跳过输入框、弹窗与导出进行中的场景，并给出粘贴结果提示。
+- **静帧「复制到剪贴板」**：导出弹窗在静态图模式下新增「复制到剪贴板」按钮，将当前预览渲染为 PNG 写入系统剪贴板（复用导出前素材就绪门禁），成功后可在外部直接 `⌘V` 粘贴。
+- **素材主色提取配色**：支持从当前样机绑定的图片素材中提取主色/调色板，一键生成与画面协调的纯色或渐变背景色标，减少手动配色成本。
+- **用户预设持久化**：「我的预设」从仅保存在内存改为本地持久化存储（`localStorage`，含容量异常保护），重启或刷新应用后仍保留用户保存的场景预设。
+- **点击切换回归测试**：新增 `tests/switch-mockup.test.mjs`（基于 Node 原生 `node:test` 与 Vite `ssrLoadModule` 加载 `useSceneStore`），覆盖切换不增对象、保留对象 `id`/位置/变换/自定义名称、贴图按槽位与宽高比迁移、`set-*` 展台规则、显式添加与跨尺度模型切换自动取景等行为断言。
+
+### Fixed
+
+- **修复窗口拖入文件「假导入」**：修复窗口级拖放蒙层在放下文件后只弹出「已导入」提示、却从未调用素材入库导致素材库为空的问题；拖入文件现在真实写入素材库并应用到当前目标槽位，拖放提示文案同步说明落点。
+- **修复社媒批量导出「假成功」**：修复社媒全套尺寸批量导出未检查保存结果返回值、用户在系统保存框中点击「取消」也计入成功并弹出「已全部导出」提示的问题；现按实际保存结果计数并如实提示成功与取消/失败数量，支持按需选择导出的画幅范围。
+- **修复时间轴遮挡问题**：调整时间轴外壳与面板的层级、展开高度和布局边界，修复时间轴在展开或收起状态下遮挡画布控件与操作区域的问题。
+
+> **验证边界说明**：本条目仅陈述本轮代码与测试用例改动内容，不构成测试通过或真机验收结论；其中 `tests/switch-mockup.test.mjs` 按跨席位契约目标状态编写，实际执行结果以主控合并后统一运行测试套件为准。Windows 版本未在真实 Windows 硬件上运行验证；macOS 安装包仍为 ad-hoc 签名、未经 Apple 公证（首次打开需右键「打开」或执行 `xattr -cr /Applications/Vitrine.app`），Windows 安装包未做代码签名（SmartScreen 提示需点「更多信息 → 仍要运行」）。`⌘V` 粘贴与「复制到剪贴板」依赖运行环境的剪贴板 API 与权限授予情况；视频导出仍依赖运行环境的 WebCodecs 编码能力，以应用内实时探测结果为准。
+
 ## [1.0.1] - 2026-12-29
 
 ### Fixed
@@ -78,6 +103,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CLI 无头模式收尾健壮性**：修复任务单缺少 `resultFile` 时拿 `undefined` 调用 `save-file-silent` 报错的问题（改为打印 `[vitrine-cli]` 提示并跳过写结果文件），并加固打包版 CLI 在渲染完成 / 结果文件落盘后通过 `app.quit()` 自动退出（不再在 macOS 上因 `window-all-closed` 默认行为而挂起）。
 - **视频导出链路确定性缺陷修复（`src/export/video.ts`）**：非有限时长（`Infinity` / `NaN`）回退有限值以防 `totalFrames` 死循环；GIF 总帧数先夹在 `[1, 300]` 再反推步长，修复超长时长反而突破帧数上限的问题；修复透明 GIF 中亮色全透明像素被最近色算法误映射到不透明色（导致背景色块）的问题，对 alpha 二值化后的透明像素强制指向 `transparentIndex`；为编码器 `flush()` 与封装 `muxChain` 纳入 `AbortSignal` 与编码器错误唤醒保护，避免编码器报错但未 reject `flush` 时永久挂起；把 `addVideoTrack` / `output.start()` 纳入统一 `try/finally` 清理路径，并修复 alpha 编码入队失败与 `new VideoFrame` 抛错时的 `VideoFrame` 泄漏（真机编码验证状态见上方说明）。
 
-[Unreleased]: https://github.com/luoboruodai/vitrine-mockup-studio/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/luoboruodai/vitrine-mockup-studio/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/luoboruodai/vitrine-mockup-studio/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/luoboruodai/vitrine-mockup-studio/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/luoboruodai/vitrine-mockup-studio/releases/tag/v1.0.0

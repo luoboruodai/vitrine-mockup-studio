@@ -5,7 +5,7 @@
  * 详见交付汇报「契约缺口」。
  */
 
-import type { MediaAsset, MediaPlacement, ParamBag, TextLayer } from '@/types/scene';
+import type { MediaAsset, TextLayer } from '@/types/scene';
 import { useSceneStore } from '@/store/sceneStore';
 import { getModel } from '@/three/registry';
 
@@ -64,34 +64,4 @@ export function reorderTextLayer(id: string, dir: -1 | 1): void {
     const [item] = s.textLayers.splice(i, 1);
     s.textLayers.splice(j, 0, item);
   });
-}
-
-/** 切换对象模型，尽量保留姿态、同名槽位贴图与同名参数（sceneStore 暂无 setObjectModel） */
-export function switchObjectModel(objectId: string, nextModelId: string): boolean {
-  const st = useSceneStore.getState();
-  const obj = st.objects.find((o) => o.id === objectId);
-  if (!obj || obj.modelId === nextModelId) return false;
-  const nextDef = getModel(nextModelId);
-  if (!nextDef) return false;
-
-  const keptMedia: Record<string, MediaPlacement> = {};
-  for (const s of nextDef.slots) {
-    if (obj.media[s.id]) keptMedia[s.id] = structuredClone(obj.media[s.id]);
-  }
-  const keptParams: ParamBag = {};
-  for (const p of nextDef.params) {
-    const prev = obj.params[p.key];
-    keptParams[p.key] = prev !== undefined && typeof prev === typeof p.default ? prev : p.default;
-  }
-
-  st.addObject(nextModelId, {
-    name: nextDef.nameZh,
-    transform: structuredClone(obj.transform),
-    visible: obj.visible,
-    locked: obj.locked,
-    params: keptParams,
-    media: Object.keys(keptMedia).length > 0 ? keptMedia : undefined,
-  });
-  st.removeObject(objectId);
-  return true;
 }

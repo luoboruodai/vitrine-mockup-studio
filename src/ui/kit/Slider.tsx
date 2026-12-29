@@ -2,7 +2,6 @@ import {
   useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
   type JSX,
@@ -25,8 +24,6 @@ export interface SliderProps {
   className?: string;
 }
 
-const BUBBLE_HALF_W = 30;
-
 export function Slider({
   label,
   value,
@@ -42,12 +39,12 @@ export function Slider({
   const labelId = useId();
   const trackRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const draggingRef = useRef(false);
 
   const [dragging, setDragging] = useState(false);
   const [scrubValue, setScrubValue] = useState<number | null>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
-  const [trackWidth, setTrackWidth] = useState(0);
 
   const current = scrubValue ?? clamp(value, min, max);
   const span = max - min;
@@ -72,18 +69,6 @@ export function Slider({
     [disabled, min, max, step, value, onChange],
   );
 
-  /* 轨道宽度观测：用于把数值气泡约束在面板内不被裁切 */
-  useLayoutEffect(() => {
-    const el = trackRef.current;
-    if (!el) return;
-    const update = (): void => setTrackWidth(el.clientWidth);
-    update();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
   const valueFromClientX = useCallback(
     (clientX: number): number => {
       const el = trackRef.current;
@@ -101,30 +86,33 @@ export function Slider({
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     e.currentTarget.focus();
+    draggingRef.current = true;
     setDragging(true);
     commit(valueFromClientX(e.clientX));
   };
 
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>): void => {
-    if (!dragging || disabled) return;
+    if (!draggingRef.current || disabled) return;
     commit(valueFromClientX(e.clientX));
   };
 
   const endDrag = (e: ReactPointerEvent<HTMLDivElement>): void => {
-    if (!dragging) return;
+    if (!draggingRef.current) return;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
+    draggingRef.current = false;
     setDragging(false);
     setScrubValue(null);
   };
 
-  /* 滚轮微调：原生非 passive 监听，避免被抽屉滚动吞掉 */
+  /* 滚轮微调：仅在已聚焦或正在拖拽时响应，其余放行面板滚动（避免滚轮误改参数） */
   useEffect(() => {
     const el = trackRef.current;
-    if (!el || disabled) return;
+    if (!el || disabled) return undefined;
     const onWheel = (e: WheelEvent): void => {
-      if (e.deltaY === 0) return;
+      if (e.deltaY === 0 || e.ctrlKey || e.metaKey) return;
+      if (!draggingRef.current && !el.contains(document.activeElement)) return;
       e.preventDefault();
       e.stopPropagation();
       const dir = e.deltaY < 0 ? 1 : -1;
@@ -137,11 +125,11 @@ export function Slider({
     return () => el.removeEventListener('wheel', onWheel);
   }, [disabled, max, min, onChange, step, value]);
 
-  const startEdit = (): void => {
+  const startEdit = useCallback((): void => {
     if (disabled) return;
     setDraft(formatNumeric(current, step));
     setEditing(true);
-  };
+  }, [current, disabled, step]);
 
   useEffect(() => {
     if (!editing) return;
@@ -199,11 +187,6 @@ export function Slider({
     commit(next);
   };
 
-  const bubbleLeft =
-    trackWidth > BUBBLE_HALF_W * 2
-      ? clamp(ratio * trackWidth, BUBBLE_HALF_W, trackWidth - BUBBLE_HALF_W)
-      : ratio * trackWidth;
-
   return (
     <div
       className={clsx('af-slider', className)}
@@ -238,9 +221,10 @@ export function Slider({
           <button
             type="button"
             className="af-slider__value"
-            title="双击输入精确数值"
+            title="点击输入精确数值"
+            aria-label={`${label}：${display(current)}，点击输入精确数值`}
             disabled={disabled}
-            onDoubleClick={startEdit}
+            onClick={startEdit}
           >
             {display(current)}
           </button>
@@ -268,9 +252,6 @@ export function Slider({
           <div className="af-slider__fill" style={{ width: `${pct}%` }} />
         </div>
         <div className="af-slider__thumb" style={{ left: `${pct}%` }} aria-hidden="true" />
-        <div className="af-slider__bubble" style={{ left: `${bubbleLeft}px` }} aria-hidden="true">
-          {display(current)}
-        </div>
       </div>
     </div>
   );

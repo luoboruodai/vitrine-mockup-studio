@@ -21,6 +21,8 @@ export interface NumberFieldProps {
   onChange: (v: number) => void;
   disabled?: boolean;
   className?: string;
+  /** 紧凑变体（如 X/Y/Z 三列网格）：标签在上、数值占满盒宽、隐藏拖拽把手并支持拖 label 改值 */
+  compact?: boolean;
 }
 
 /** 每移动 4px 变化 1 个 step（Blender / AE 手感） */
@@ -51,6 +53,7 @@ export function NumberField({
   onChange,
   disabled = false,
   className,
+  compact = false,
 }: NumberFieldProps): JSX.Element {
   const labelId = useId();
   const boxRef = useRef<HTMLDivElement | null>(null);
@@ -82,7 +85,7 @@ export function NumberField({
   const beginDrag = (e: ReactPointerEvent<HTMLElement>, fromInput: boolean): void => {
     if (disabled || e.button !== 0) return;
     if (fromInput && focused) return; // 已聚焦时保持正常文本编辑
-    if (fromInput) e.preventDefault(); // 延迟聚焦：区分点击选中与拖拽改值
+    e.preventDefault(); // 延迟聚焦：区分点击选中与拖拽改值
     e.currentTarget.setPointerCapture(e.pointerId);
     dragRef.current = {
       pointerId: e.pointerId,
@@ -126,12 +129,13 @@ export function NumberField({
     }
   };
 
-  /* 滚轮微调（非 passive，防止抽屉跟着滚） */
+  /* 滚轮微调：仅在已聚焦或正在拖拽时响应，其余放行检查器滚动 */
   useEffect(() => {
     const el = boxRef.current;
-    if (!el || disabled) return;
+    if (!el || disabled) return undefined;
     const onWheel = (e: WheelEvent): void => {
-      if (e.deltaY === 0) return;
+      if (e.deltaY === 0 || e.ctrlKey || e.metaKey) return;
+      if (dragRef.current === null && !el.contains(document.activeElement)) return;
       e.preventDefault();
       e.stopPropagation();
       const dir = e.deltaY < 0 ? 1 : -1;
@@ -163,17 +167,25 @@ export function NumberField({
 
   return (
     <div
-      className={clsx('af-numberfield', className)}
+      className={clsx('af-numberfield', compact && 'af-numberfield--compact', className)}
       data-dragging={dragging ? 'true' : 'false'}
       data-disabled={disabled ? 'true' : 'false'}
     >
-      <span className="af-label" id={labelId}>
+      <span
+        className="af-label af-numberfield__label"
+        id={labelId}
+        title="上下拖拽改值"
+        onPointerDown={(e) => beginDrag(e, false)}
+        onPointerMove={moveDrag}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+      >
         {label}
       </span>
       <div ref={boxRef} className="af-numberfield__box">
         <span
           className="af-numberfield__scrub"
-          title="上下拖拽改值（Shift ×10 / Alt ×0.1）"
+          title="上下拖拽改值；聚焦后可用滚轮微调（Shift ×10 / Alt ×0.1）"
           aria-hidden="true"
           onPointerDown={(e) => beginDrag(e, false)}
           onPointerMove={moveDrag}
