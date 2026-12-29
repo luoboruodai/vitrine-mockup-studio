@@ -30,9 +30,15 @@ export {
   evictMediaTexture,
   getMediaCacheStats,
   computeSyncedVideoTime,
+  getMediaLoadFailures,
+  collectVisibleAssetIds,
+  subscribeMediaLoadState,
+  waitForMediaSettled,
+  classifyMediaError,
 } from './textureCache';
 export type {
   MediaTextureStatus,
   MediaTextureSnapshot,
   MediaCacheStats,
+  MediaLoadFailure,
 } from './textureCache';

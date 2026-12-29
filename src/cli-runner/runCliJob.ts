@@ -8,6 +8,11 @@
 
 import { useSceneStore } from '@/store/sceneStore';
 import { getActiveCanvas, renderFrameAt } from '@/three/stage';
+import {
+  collectVisibleAssetIds,
+  waitForMediaSettled,
+  type MediaLoadFailure,
+} from '@/three/media';
 import { exportStill, exportVideo, arrayBufferToBase64 } from '@/export';
 import type { AspectPresetId, ExportSettings, ProjectDocument } from '@/types/scene';
 
@@ -37,7 +42,9 @@ interface CliOutput {
   durationMs: number;
 }
 
-type CliResult = { ok: true; outputs: CliOutput[] } | { ok: false; error: string };
+type CliResult =
+  | { ok: true; outputs: CliOutput[]; warnings?: MediaLoadFailure[] }
+  | { ok: false; error: string; warnings?: MediaLoadFailure[] };
 
 /** 从 URL 查询参数判断是否处于 CLI 无头模式 */
 export function getCliJobPath(): string | null {
@@ -118,6 +125,7 @@ export async function runCliJob(jobPath: string): Promise<void> {
   }
 
   let resultFile = '';
+  let mediaWarnings: MediaLoadFailure[] = [];
   try {
     log(`读取任务单 ${jobPath}`);
     const job = JSON.parse(decodeDataUrlText(await bridge.readFileAsDataUrl(jobPath))) as CliJob;
@@ -161,6 +169,42 @@ export async function runCliJob(jobPath: string): Promise<void> {
       log('警告：等待画布同步到目标画幅超时，按当前尺寸继续导出');
     }
 
+    // 素材就绪门禁：进入逐画幅渲染前等待可见对象引用素材进入终态，避免隐藏对象误拦截或空白样机静默出片
+    const assetIds = collectVisibleAssetIds();
+    const { assets } = useSceneStore.getState();
+    const assetKindById = new Map(assets.map((asset) => [asset.id, asset.kind]));
+    const failures = await waitForMediaSettled(assetIds, 15000);
+
+    if (failures.length === 0) {
+      log(`素材就绪：${assetIds.length} 个`);
+    } else {
+      for (const failure of failures) {
+        log(`素材加载失败：${failure.name}（${failure.code}）：${failure.message}`);
+      }
+      mediaWarnings = failures;
+
+      const failedAssetIds = new Set(failures.map((failure) => failure.assetId));
+      const hasVideoFailure = failures.some(
+        (failure) => assetKindById.get(failure.assetId) === 'video',
+      );
+      const allReferencedFailed =
+        assetIds.length > 0 && assetIds.every((id) => failedAssetIds.has(id));
+
+      if (hasVideoFailure || allReferencedFailed) {
+        const reasons = [
+          ...(hasVideoFailure ? ['有视频素材加载失败'] : []),
+          ...(allReferencedFailed ? ['被引用素材全部加载失败'] : []),
+        ].join('，');
+        throw new Error(
+          `${reasons}，已中止导出：${failures
+            .map((failure) => `${failure.name}（${failure.code}）：${failure.message}`)
+            .join('；')}`,
+        );
+      }
+
+      log(`警告：${failures.length} 个图片素材加载失败，继续导出其余样机`);
+    }
+
     const outputs: CliOutput[] = [];
     for (const task of job.tasks) {
       const started = performance.now();
@@ -173,7 +217,7 @@ export async function runCliJob(jobPath: string): Promise<void> {
       // 等 React 应用新画幅，并轮询到 R3F 真正把画布 drawing buffer 调到新比例
       // （固定等几帧不可靠：ResizeObserver → setState → gl.setSize 是异步链路）
       await waitForCanvasAspectSync(task.width / task.height);
-      renderFrameAt(useSceneStore.getState().playhead);
+      await renderFrameAt(useSceneStore.getState().playhead);
       await nextFrame();
 
       const liveCanvas = document.querySelector('canvas');
@@ -202,15 +246,25 @@ export async function runCliJob(jobPath: string): Promise<void> {
       log(`完成 ${task.fileName}（${outputs[outputs.length - 1].durationMs}ms）`);
     }
 
-    await writeResult(resultFile, { ok: true, outputs });
+    await writeResult(resultFile, {
+      ok: true,
+      outputs,
+      ...(mediaWarnings.length > 0 ? { warnings: mediaWarnings } : {}),
+    });
     log(`全部完成，共 ${outputs.length} 个文件`);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(`[vitrine-cli] 失败：${message}`);
     try {
-      await writeResult(resultFile, { ok: false, error: message });
+      await writeResult(resultFile, {
+        ok: false,
+        error: message,
+        ...(mediaWarnings.length > 0 ? { warnings: mediaWarnings } : {}),
+      });
     } catch {
       // 结果文件写不进去时只能靠非零退出与 stderr 暴露
     }
+    // 入口为 void runCliJob(...)，写完失败结果后不再重抛，避免渲染进程 unhandledrejection
+    return;
   }
 }

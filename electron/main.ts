@@ -6,9 +6,13 @@
  *       以及 CONTRACTS §3.8 定义的全部 IPC handler（另加 CLI 静默写盘与自动退出）。
  */
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
-import type { BrowserWindowConstructorOptions, MenuItemConstructorOptions } from 'electron';
-import { promises as fs } from 'node:fs';
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell } from 'electron';
+import type {
+  BrowserWindowConstructorOptions,
+  MenuItemConstructorOptions,
+  Rectangle,
+} from 'electron';
+import { promises as fs, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   IPC_CHANNELS,
@@ -715,8 +719,290 @@ function buildApplicationMenu(): void {
 
 // ───────────────────────── 窗口创建与导航防护 ─────────────────────────
 
+const WINDOW_STATE_FILENAME = 'window-state.json';
+const WINDOW_STATE_DEBOUNCE_MS = 400;
+const DEFAULT_WIDTH_RATIO = 0.82;
+const DEFAULT_HEIGHT_RATIO = 0.84;
+const DEFAULT_MIN_WIDTH = 1120;
+const DEFAULT_MAX_WIDTH = 1440;
+const DEFAULT_MIN_HEIGHT = 700;
+const DEFAULT_MAX_HEIGHT = 900;
+const CLI_WINDOW_WIDTH = 1440;
+const CLI_WINDOW_HEIGHT = 900;
+/** 标题栏可拖动条带：取窗口顶部 min(40, height) 高、水平中段 25%~75% */
+const TITLEBAR_STRIP_HEIGHT = 40;
+const TITLEBAR_STRIP_LEFT_RATIO = 0.25;
+const TITLEBAR_STRIP_RIGHT_RATIO = 0.75;
+/** 标题栏条带与某个显示器 workArea 的最小重叠像素，确保用户能拖动和关闭窗口 */
+const MIN_TITLEBAR_OVERLAP_WIDTH = 120;
+const MIN_TITLEBAR_OVERLAP_HEIGHT = 24;
+
+interface SavedWindowState {
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  isMaximized: boolean;
+}
+
+interface InitialWindowPlacement {
+  width: number;
+  height: number;
+  minWidth: number;
+  minHeight: number;
+  center: boolean;
+  x?: number;
+  y?: number;
+  shouldMaximize: boolean;
+}
+
+function clampNumber(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+/** 默认窗口尺寸：工作区宽×0.82、高×0.84，夹在 [1120,1440]×[700,900]；工作区本身更小时不超出工作区 */
+function computeDefaultWindowSize(workArea: { width: number; height: number }): { width: number; height: number } {
+  const areaWidth = Math.max(1, Math.floor(workArea.width));
+  const areaHeight = Math.max(1, Math.floor(workArea.height));
+  const width = clampNumber(
+    Math.round(workArea.width * DEFAULT_WIDTH_RATIO),
+    Math.min(DEFAULT_MIN_WIDTH, areaWidth),
+    Math.min(DEFAULT_MAX_WIDTH, areaWidth),
+  );
+  const height = clampNumber(
+    Math.round(workArea.height * DEFAULT_HEIGHT_RATIO),
+    Math.min(DEFAULT_MIN_HEIGHT, areaHeight),
+    Math.min(DEFAULT_MAX_HEIGHT, areaHeight),
+  );
+  return { width, height };
+}
+
+function getWindowStateFilePath(): string {
+  return path.join(app.getPath('userData'), WINDOW_STATE_FILENAME);
+}
+
+function readSavedWindowState(): SavedWindowState | null {
+  if (CLI_CONTEXT) return null;
+  try {
+    const raw = readFileSync(getWindowStateFilePath(), 'utf8');
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) return null;
+
+    const state: SavedWindowState = {
+      isMaximized: parsed.isMaximized === true,
+    };
+    if (typeof parsed.x === 'number' && Number.isFinite(parsed.x)) {
+      state.x = Math.round(parsed.x);
+    }
+    if (typeof parsed.y === 'number' && Number.isFinite(parsed.y)) {
+      state.y = Math.round(parsed.y);
+    }
+    if (typeof parsed.width === 'number' && Number.isFinite(parsed.width) && parsed.width > 0) {
+      state.width = Math.round(parsed.width);
+    }
+    if (typeof parsed.height === 'number' && Number.isFinite(parsed.height) && parsed.height > 0) {
+      state.height = Math.round(parsed.height);
+    }
+    return state;
+  } catch {
+    // 文件不存在、读取失败或 JSON 损坏时静默回退默认
+    return null;
+  }
+}
+
+function writeSavedWindowState(state: Required<SavedWindowState>): void {
+  if (CLI_CONTEXT) return;
+  try {
+    const filePath = getWindowStateFilePath();
+    mkdirSync(path.dirname(filePath), { recursive: true });
+    writeFileSync(filePath, `${JSON.stringify(state, null, 2)}\n`, 'utf8');
+  } catch {
+    // 写盘失败不影响主流程
+  }
+}
+
+/**
+ * 判断窗口标题栏可拖动条带是否在至少一个现存显示器的 workArea 内露出足够区域（兼容多屏负坐标）。
+ * 条带为顶部 min(40, height) 高、水平中段 25%~75%；
+ * 仅窗口底部或边角留在屏幕内（如上方外接屏拔除后 y=-700）不算可见。
+ */
+function isBoundsVisibleOnAnyDisplay(bounds: Rectangle, displays: readonly { workArea: Rectangle }[]): boolean {
+  const stripLeft = bounds.x + bounds.width * TITLEBAR_STRIP_LEFT_RATIO;
+  const stripRight = bounds.x + bounds.width * TITLEBAR_STRIP_RIGHT_RATIO;
+  const stripTop = bounds.y;
+  const stripBottom = bounds.y + Math.min(TITLEBAR_STRIP_HEIGHT, bounds.height);
+
+  return displays.some((display) => {
+    const area = display.workArea;
+    const overlapWidth = Math.min(stripRight, area.x + area.width) - Math.max(stripLeft, area.x);
+    const overlapHeight = Math.min(stripBottom, area.y + area.height) - Math.max(stripTop, area.y);
+    return overlapWidth >= MIN_TITLEBAR_OVERLAP_WIDTH && overlapHeight >= MIN_TITLEBAR_OVERLAP_HEIGHT;
+  });
+}
+
+function isPointInRect(x: number, y: number, rect: Rectangle): boolean {
+  return x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
+}
+
+function computeOverlapArea(a: Rectangle, b: Rectangle): number {
+  const overlapWidth = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+  const overlapHeight = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+  if (overlapWidth <= 0 || overlapHeight <= 0) return 0;
+  return overlapWidth * overlapHeight;
+}
+
+/** 选出尺寸限幅的目标显示器：优先保存矩形中心点所在屏，其次最大交集屏，找不到回退主屏 */
+function resolveTargetWorkArea(
+  saved: SavedWindowState,
+  displays: readonly { workArea: Rectangle }[],
+  primaryWorkArea: Rectangle,
+): Rectangle {
+  const { x, y, width, height } = saved;
+  if (displays.length > 0 && x !== undefined && y !== undefined) {
+    if (width !== undefined && height !== undefined) {
+      const savedRect: Rectangle = { x, y, width, height };
+      const centerX = x + width / 2;
+      const centerY = y + height / 2;
+      const byCenter = displays.find((display) => isPointInRect(centerX, centerY, display.workArea));
+      if (byCenter) return byCenter.workArea;
+
+      let bestWorkArea: Rectangle | null = null;
+      let bestOverlap = 0;
+      for (const display of displays) {
+        const overlap = computeOverlapArea(savedRect, display.workArea);
+        if (overlap > bestOverlap) {
+          bestOverlap = overlap;
+          bestWorkArea = display.workArea;
+        }
+      }
+      if (bestWorkArea) return bestWorkArea;
+    } else {
+      const byOrigin = displays.find((display) => isPointInRect(x, y, display.workArea));
+      if (byOrigin) return byOrigin.workArea;
+    }
+  }
+
+  return primaryWorkArea;
+}
+
+function resolveInitialWindowPlacement(): InitialWindowPlacement {
+  if (CLI_CONTEXT) {
+    // CLI 无头模式固定尺寸、居中（窗口保持隐藏），不读取也不写入用户偏好
+    return {
+      width: CLI_WINDOW_WIDTH,
+      height: CLI_WINDOW_HEIGHT,
+      minWidth: DEFAULT_MIN_WIDTH,
+      minHeight: DEFAULT_MIN_HEIGHT,
+      center: true,
+      shouldMaximize: false,
+    };
+  }
+
+  const displays = screen.getAllDisplays();
+  const primaryWorkArea = screen.getPrimaryDisplay().workArea;
+  const saved = readSavedWindowState();
+  const targetWorkArea = saved
+    ? resolveTargetWorkArea(saved, displays, primaryWorkArea)
+    : primaryWorkArea;
+  const defaults = computeDefaultWindowSize(targetWorkArea);
+  const minWidth = Math.min(DEFAULT_MIN_WIDTH, Math.max(1, Math.floor(targetWorkArea.width)));
+  const minHeight = Math.min(DEFAULT_MIN_HEIGHT, Math.max(1, Math.floor(targetWorkArea.height)));
+
+  if (!saved) {
+    return {
+      width: defaults.width,
+      height: defaults.height,
+      minWidth,
+      minHeight,
+      center: true,
+      shouldMaximize: false,
+    };
+  }
+
+  const widthLimit = Math.max(1, Math.floor(targetWorkArea.width));
+  const heightLimit = Math.max(1, Math.floor(targetWorkArea.height));
+  const width = saved.width !== undefined ? clampNumber(saved.width, minWidth, widthLimit) : defaults.width;
+  const height = saved.height !== undefined ? clampNumber(saved.height, minHeight, heightLimit) : defaults.height;
+
+  let validPosition: { x: number; y: number } | null = null;
+  if (saved.x !== undefined && saved.y !== undefined) {
+    const candidate: Rectangle = { x: saved.x, y: saved.y, width, height };
+    if (isBoundsVisibleOnAnyDisplay(candidate, displays)) {
+      validPosition = { x: candidate.x, y: candidate.y };
+    }
+  }
+
+  return {
+    width,
+    height,
+    minWidth,
+    minHeight,
+    center: validPosition === null,
+    ...(validPosition ?? {}),
+    shouldMaximize: saved.isMaximized,
+  };
+}
+
+/** 监听窗口变化持久化窗口状态（仅非 CLI 模式挂载）；最大化/全屏时不把当前尺寸当普通尺寸记录 */
+function attachWindowStatePersistence(win: BrowserWindow): void {
+  let lastNormalBounds: Rectangle = win.getNormalBounds();
+  let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const captureNormalBounds = (): void => {
+    if (win.isDestroyed()) return;
+    if (!win.isMaximized() && !win.isFullScreen() && !win.isMinimized()) {
+      lastNormalBounds = win.getBounds();
+    }
+  };
+
+  const writeNow = (): void => {
+    if (saveTimer !== null) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    if (win.isDestroyed()) return;
+    captureNormalBounds();
+    writeSavedWindowState({
+      x: Math.round(lastNormalBounds.x),
+      y: Math.round(lastNormalBounds.y),
+      width: Math.round(lastNormalBounds.width),
+      height: Math.round(lastNormalBounds.height),
+      isMaximized: win.isMaximized() || win.isFullScreen(),
+    });
+  };
+
+  const scheduleSave = (): void => {
+    if (saveTimer !== null) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      writeNow();
+    }, WINDOW_STATE_DEBOUNCE_MS);
+  };
+
+  captureNormalBounds();
+
+  win.on('resize', scheduleSave);
+  win.on('move', scheduleSave);
+  win.on('maximize', scheduleSave);
+  win.on('unmaximize', scheduleSave);
+  win.on('enter-full-screen', scheduleSave);
+  win.on('leave-full-screen', scheduleSave);
+  win.on('close', writeNow);
+  win.on('closed', () => {
+    if (saveTimer !== null) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+  });
+}
+
 function createMainWindow(): BrowserWindow {
   const isMac = process.platform === 'darwin';
+  const initialPlacement = resolveInitialWindowPlacement();
+  const positionOptions: Pick<BrowserWindowConstructorOptions, 'x' | 'y' | 'center'> =
+    !initialPlacement.center && initialPlacement.x !== undefined && initialPlacement.y !== undefined
+      ? { x: initialPlacement.x, y: initialPlacement.y, center: false }
+      : { center: true };
 
   const platformChrome: BrowserWindowConstructorOptions = isMac
     ? {
@@ -734,13 +1020,14 @@ function createMainWindow(): BrowserWindow {
 
   const win = new BrowserWindow({
     title: APP_DISPLAY_NAME,
-    width: 1520,
-    height: 940,
-    minWidth: 1120,
-    minHeight: 700,
+    width: initialPlacement.width,
+    height: initialPlacement.height,
+    minWidth: initialPlacement.minWidth,
+    minHeight: initialPlacement.minHeight,
     backgroundColor: BG_COLOR,
     show: false,
     autoHideMenuBar: false,
+    ...positionOptions,
     ...platformChrome,
     webPreferences: {
       contextIsolation: true,
@@ -752,9 +1039,16 @@ function createMainWindow(): BrowserWindow {
     },
   });
 
+  if (!CLI_CONTEXT) {
+    attachWindowStatePersistence(win);
+  }
+
   // 等首帧渲染完成再显示，避免白闪；CLI 无头模式保持隐藏
   win.once('ready-to-show', () => {
-    if (!CLI_CONTEXT && !win.isDestroyed()) win.show();
+    if (win.isDestroyed()) return;
+    if (CLI_CONTEXT) return;
+    if (initialPlacement.shouldMaximize) win.maximize();
+    win.show();
   });
 
   if (CLI_CONTEXT) {

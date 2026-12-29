@@ -2,12 +2,14 @@
  * S11 `ui-panels` — 左侧栏「素材」页：导入图片/视频、网格预览、点击应用到选中对象、删除
  */
 
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type React from 'react';
-import { Film, ImagePlus, LoaderCircle, Trash, Upload } from 'lucide-react';
+import { AlertTriangle, Film, ImagePlus, LoaderCircle, Trash, Upload } from 'lucide-react';
 import type { MediaAsset } from '@/types/scene';
 import { useSceneStore } from '@/store/sceneStore';
 import { getModel } from '@/three/registry';
+import { getMediaLoadFailures, subscribeMediaLoadState } from '@/three/media';
+import type { MediaLoadFailure } from '@/three/media';
 import { Button, IconButton } from '@/ui/kit';
 import { pickAndIngestMedia } from '../hooks';
 import { applyAssetToObject } from '../storeActions';
@@ -33,6 +35,21 @@ export function AssetsTab(): React.JSX.Element {
   const removeAsset = useSceneStore((s) => s.removeAsset);
   const toast = useSceneStore((s) => s.toast);
   const [busy, setBusy] = useState(false);
+  const [failures, setFailures] = useState<MediaLoadFailure[]>(() => getMediaLoadFailures());
+
+  useEffect(() => {
+    const syncFailures = () => setFailures(getMediaLoadFailures());
+    syncFailures();
+    return subscribeMediaLoadState(syncFailures);
+  }, []);
+
+  const failureByAssetId = useMemo(() => {
+    const map = new Map<string, MediaLoadFailure>();
+    for (const failure of failures) {
+      map.set(failure.assetId, failure);
+    }
+    return map;
+  }, [failures]);
 
   const selectedObj = objects.find((o) => o.id === selectedObjectId) ?? null;
   const selectedDef = selectedObj ? getModel(selectedObj.modelId) : undefined;
@@ -118,108 +135,117 @@ export function AssetsTab(): React.JSX.Element {
         <div className="af-empty">素材库为空，导入海报、UI 截图或产品视频</div>
       ) : (
         <div className="af-grid-2">
-          {assets.map((a) => (
-            <div
-              key={a.id}
-              className="af-card"
-              role="button"
-              tabIndex={0}
-              title={`点击应用到选中对象：${a.name}`}
-              onClick={() => handleApply(a)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  handleApply(a);
-                }
-              }}
-              style={{
-                cursor: 'pointer',
-                padding: 6,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 5,
-              }}
-            >
+          {assets.map((a) => {
+            const failure = failureByAssetId.get(a.id);
+            return (
               <div
+                key={a.id}
+                className={failure ? 'af-card af-card--media-failed' : 'af-card'}
+                role="button"
+                tabIndex={0}
+                title={failure ? failure.message : `点击应用到选中对象：${a.name}`}
+                onClick={() => handleApply(a)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleApply(a);
+                  }
+                }}
                 style={{
-                  height: 74,
-                  borderRadius: 'calc(var(--af-radius) - 2px)',
-                  overflow: 'hidden',
-                  border: '1px solid var(--af-line)',
-                  background: 'var(--af-bg)',
-                  position: 'relative',
+                  cursor: 'pointer',
+                  padding: 6,
                   display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
+                  flexDirection: 'column',
+                  gap: 5,
                 }}
               >
-                {a.kind === 'image' ? (
-                  <img
-                    src={a.url}
-                    alt={a.name}
-                    draggable={false}
-                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                  />
-                ) : (
-                  <video
-                    src={a.url}
-                    muted
-                    playsInline
-                    preload="metadata"
-                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                  />
-                )}
-                <span
+                <div
                   style={{
-                    position: 'absolute',
-                    left: 4,
-                    bottom: 4,
-                    display: 'inline-flex',
+                    height: 74,
+                    borderRadius: 'calc(var(--af-radius) - 2px)',
+                    overflow: 'hidden',
+                    border: '1px solid var(--af-line)',
+                    background: 'var(--af-bg)',
+                    position: 'relative',
+                    display: 'flex',
                     alignItems: 'center',
-                    gap: 3,
-                    fontSize: 9,
-                    padding: '1px 5px',
-                    borderRadius: 'var(--af-radius-pill)',
-                    background: 'rgba(12,12,14,0.75)',
-                    color: a.kind === 'video' ? 'var(--af-accent)' : 'var(--af-text-dim)',
+                    justifyContent: 'center',
                   }}
                 >
-                  {a.kind === 'video' && <Film size={9} />}
-                  {a.kind === 'video' ? formatDuration(a.duration) || '视频' : '图片'}
-                </span>
-                <div
-                  style={{ position: 'absolute', top: 3, right: 3 }}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <IconButton
-                    title="删除素材"
-                    variant="pill"
-                    onClick={() => {
-                      removeAsset(a.id);
-                      toast(`已删除素材「${a.name}」`);
+                  {a.kind === 'image' ? (
+                    <img
+                      src={a.url}
+                      alt={a.name}
+                      draggable={false}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                    />
+                  ) : (
+                    <video
+                      src={a.url}
+                      muted
+                      playsInline
+                      preload="metadata"
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                    />
+                  )}
+                  <span
+                    style={{
+                      position: 'absolute',
+                      left: 4,
+                      bottom: 4,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 3,
+                      fontSize: 9,
+                      padding: '1px 5px',
+                      borderRadius: 'var(--af-radius-pill)',
+                      background: 'rgba(12,12,14,0.75)',
+                      color: a.kind === 'video' ? 'var(--af-accent)' : 'var(--af-text-dim)',
                     }}
                   >
-                    <Trash size={11} />
-                  </IconButton>
+                    {a.kind === 'video' && <Film size={9} />}
+                    {a.kind === 'video' ? formatDuration(a.duration) || '视频' : '图片'}
+                  </span>
+                  {failure && (
+                    <span className="af-media-failure-badge" title={failure.message}>
+                      <AlertTriangle size={10} strokeWidth={2.2} aria-hidden="true" />
+                      <span>加载失败</span>
+                    </span>
+                  )}
+                  <div
+                    style={{ position: 'absolute', top: 3, right: 3 }}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <IconButton
+                      title="删除素材"
+                      variant="pill"
+                      onClick={() => {
+                        removeAsset(a.id);
+                        toast(`已删除素材「${a.name}」`);
+                      }}
+                    >
+                      <Trash size={11} />
+                    </IconButton>
+                  </div>
+                </div>
+                <div
+                  style={{
+                    fontSize: 11,
+                    color: 'var(--af-text)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {a.name}
+                </div>
+                <div style={{ fontSize: 9.5, color: 'var(--af-text-mute)', fontFamily: 'var(--af-font-mono)' }}>
+                  {a.width}×{a.height}
+                  {a.sizeBytes ? ` · ${formatBytes(a.sizeBytes)}` : ''}
                 </div>
               </div>
-              <div
-                style={{
-                  fontSize: 11,
-                  color: 'var(--af-text)',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {a.name}
-              </div>
-              <div style={{ fontSize: 9.5, color: 'var(--af-text-mute)', fontFamily: 'var(--af-font-mono)' }}>
-                {a.width}×{a.height}
-                {a.sizeBytes ? ` · ${formatBytes(a.sizeBytes)}` : ''}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

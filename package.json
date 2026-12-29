@@ -1,6 +1,6 @@
 {
   "name": "vitrine-mockup-studio",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Vitrine · 范样橱窗 — 跨平台 3D 样机陈列工具（深夜画廊 × 独立杂志 × 陶土工作室） | Cross-platform 3D mockup staging studio for designers.",
   "main": "dist-electron/main.js",
   "author": "luoboruodai (https://github.com/luoboruodai/vitrine-mockup-studio)",

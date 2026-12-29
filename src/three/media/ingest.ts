@@ -111,10 +111,15 @@ function releaseImage(img: HTMLImageElement): void {
   img.src = '';
 }
 
+/** 仅 http(s) 远程地址启用 CORS；file: / data: / blob: 不设 crossOrigin，避免打包版 file:// 加载失败或污染画布 */
+function shouldUseAnonymousCors(url: string): boolean {
+  return /^https?:\/\//i.test(url.trim());
+}
+
 function loadImageElement(url: string): Promise<HTMLImageElement> {
   return new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image();
-    if (/^https?:\/\//i.test(url)) {
+    if (shouldUseAnonymousCors(url)) {
       img.crossOrigin = 'anonymous';
     }
     img.decoding = 'async';
@@ -250,7 +255,11 @@ function probeVideo(name: string, url: string): Promise<VideoProbeResult> {
     video.defaultMuted = true;
     video.playsInline = true;
     video.preload = 'auto';
-    if (!/^file:\/\//i.test(url)) {
+    video.setAttribute('muted', '');
+    video.setAttribute('playsinline', '');
+    // 原先仅排除 file:// 会给 data:/blob: 设置 crossOrigin="anonymous"，打包版 file:// 页面下可能加载失败；
+    // 统一仅对 http(s) 远程地址开启 CORS。
+    if (shouldUseAnonymousCors(url)) {
       video.crossOrigin = 'anonymous';
     }
     video.style.display = 'none';
@@ -260,12 +269,14 @@ function probeVideo(name: string, url: string): Promise<VideoProbeResult> {
     let extraTimer: ReturnType<typeof setTimeout> | null = null;
 
     const cleanup = (): void => {
+      // 先清定时器与事件监听，再清空 src 并 load()，防止清理触发的 emptied/error 二次进入回调
       if (totalTimer !== null) clearTimeout(totalTimer);
       if (extraTimer !== null) clearTimeout(extraTimer);
       totalTimer = null;
       extraTimer = null;
       video.removeEventListener('loadedmetadata', onMetadata);
       video.removeEventListener('loadeddata', onFrameReady);
+      video.removeEventListener('canplay', onFrameReady);
       video.removeEventListener('resize', onFrameReady);
       video.removeEventListener('durationchange', onFrameReady);
       video.removeEventListener('error', onError);
@@ -282,13 +293,23 @@ function probeVideo(name: string, url: string): Promise<VideoProbeResult> {
       }
     };
 
+    const hasCompleteInfo = (): boolean =>
+      video.videoWidth > 0 &&
+      video.videoHeight > 0 &&
+      Number.isFinite(video.duration) &&
+      video.duration >= 0;
+
+    const describeInfo = (): string =>
+      `videoWidth=${video.videoWidth}, videoHeight=${video.videoHeight}, ` +
+      `duration=${String(video.duration)}, readyState=${video.readyState}`;
+
     const succeed = (): void => {
-      if (settled) return;
+      if (settled || !hasCompleteInfo()) return;
       settled = true;
-      const width = video.videoWidth > 0 ? video.videoWidth : 1920;
-      const height = video.videoHeight > 0 ? video.videoHeight : 1080;
-      const duration =
-        Number.isFinite(video.duration) && video.duration >= 0 ? video.duration : undefined;
+      // 只返回探测到的真实宽高/时长，绝不伪造 1920×1080 掩盖元数据缺失
+      const width = video.videoWidth;
+      const height = video.videoHeight;
+      const duration = video.duration;
       cleanup();
       resolve({ width, height, duration });
     };
@@ -300,9 +321,6 @@ function probeVideo(name: string, url: string): Promise<VideoProbeResult> {
       reject(new Error(message));
     };
 
-    const hasCompleteInfo = (): boolean =>
-      video.videoWidth > 0 && video.videoHeight > 0 && Number.isFinite(video.duration);
-
     function onFrameReady(): void {
       if (hasCompleteInfo()) succeed();
     }
@@ -312,25 +330,41 @@ function probeVideo(name: string, url: string): Promise<VideoProbeResult> {
         succeed();
         return;
       }
-      // 部分容器在 loadedmetadata 时 videoWidth/duration 仍为 0/Infinity，再等首帧解码
-      extraTimer = setTimeout(succeed, VIDEO_EXTRA_WAIT_MS);
+      // 部分容器在 loadedmetadata 时 videoWidth/duration 仍为 0/Infinity，给首帧解码/尺寸更新一段宽限；
+      // 宽限到期仍缺真实尺寸或时长则明确报错，不能永久挂起或写入假尺寸。
+      if (extraTimer !== null) clearTimeout(extraTimer);
+      extraTimer = setTimeout(() => {
+        if (hasCompleteInfo()) {
+          succeed();
+        } else {
+          fail(`视频元数据不完整（${describeInfo()}）：${name}`);
+        }
+      }, VIDEO_EXTRA_WAIT_MS);
     }
 
     function onError(): void {
-      fail(`无法解码视频文件：${name}`);
+      const code = video.error?.code;
+      fail(`无法解码视频文件：${name}${code ? `（MediaError code=${code}）` : ''}（${describeInfo()}）`);
     }
 
     totalTimer = setTimeout(() => {
-      fail(`读取视频信息超时：${name}`);
+      fail(`读取视频信息超时（${VIDEO_PROBE_TIMEOUT_MS / 1000}s 未获得完整宽高/时长，${describeInfo()}）：${name}`);
     }, VIDEO_PROBE_TIMEOUT_MS);
 
     video.addEventListener('loadedmetadata', onMetadata);
     video.addEventListener('loadeddata', onFrameReady);
+    video.addEventListener('canplay', onFrameReady);
     video.addEventListener('resize', onFrameReady);
     video.addEventListener('durationchange', onFrameReady);
     video.addEventListener('error', onError);
-    video.src = url;
-    video.load();
+
+    try {
+      video.src = url;
+      video.load();
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      fail(`视频元数据加载异常：${name}（${reason}）`);
+    }
   });
 }
 

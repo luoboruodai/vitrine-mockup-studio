@@ -808,19 +808,77 @@
   color: var(--af-text);
 }
 
-/* 全窗拖放遮罩变体（配合 useFileDrop 的 dragging 状态） */
+/* 全窗拖放定位层：透明居中，不遮挡主界面与 3D 画布（外层 .af-dropzone--overlay） */
 .af-dropzone--overlay {
   position: fixed;
-  inset: var(--af-hud-gap);
+  inset: 0;
+  display: grid;
+  place-items: center;
   z-index: var(--af-z-max);
-  border-radius: var(--af-radius-lg);
-  background: rgba(12, 12, 14, 0.72);
-  -webkit-backdrop-filter: var(--af-blur);
-  backdrop-filter: var(--af-blur);
-  font-family: var(--af-font-serif);
-  font-size: var(--af-text-xl);
-  color: var(--af-text);
   pointer-events: none;
+  border: 0;
+  background: radial-gradient(circle at center, rgba(12, 12, 14, 0.28) 0%, rgba(12, 12, 14, 0.08) 70%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* 拖放提示卡片（内层 .af-dropzone.af-dropzone--active.af-dropzone__card） */
+.af-dropzone__card {
+  width: 400px;
+  max-width: calc(100vw - var(--af-space-12));
+  min-height: 200px;
+  padding: 28px 32px;
+  gap: 10px;
+  border: 1.5px dashed var(--af-accent);
+  border-radius: var(--af-radius-lg);
+  background: rgba(18, 18, 22, 0.92);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow:
+    0 0 0 6px rgba(216, 255, 74, 0.06),
+    0 24px 60px rgba(0, 0, 0, 0.55);
+  font-family: var(--af-font-sans);
+  font-size: 12px;
+  line-height: var(--af-leading-normal);
+  color: var(--af-text-dim);
+  pointer-events: none;
+  animation: af-dropzone-card-in 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.af-dropzone__card .af-dropzone__title,
+.af-dropzone__card > div:first-of-type,
+.af-dropzone__card > p:first-of-type {
+  font-family: var(--af-font-serif);
+  font-size: 20px;
+  line-height: 1.3;
+  color: var(--af-text);
+}
+
+.af-dropzone__card small,
+.af-dropzone__card .af-dropzone__meta,
+.af-dropzone__card .af-dropzone__hint,
+.af-dropzone__card .af-dropzone__esc {
+  font-family: var(--af-font-sans);
+  font-size: 12px;
+  line-height: var(--af-leading-normal);
+  color: var(--af-text-dim);
+}
+
+@keyframes af-dropzone-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .af-dropzone__card {
+    animation: none;
+  }
 }
 
 /* ── 弹窗内的表单排版微调 ─────────────────────────────────── */
@@ -891,4 +949,31 @@
     flex-wrap: wrap;
     row-gap: var(--af-space-1);
   }
+}
+
+/* ── 素材加载失败态徽标（不占用缩略图左上角以外区域，不遮挡删除按钮与类型标签） ── */
+.af-card--media-failed,
+.af-card--media-failed:hover {
+  border-color: var(--af-danger-line, rgba(255, 122, 107, 0.45));
+  background: rgba(255, 122, 107, 0.06);
+}
+
+.af-media-failure-badge {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: calc(100% - 32px);
+  padding: 2px 5px;
+  border: 1px solid var(--af-danger-line, rgba(255, 122, 107, 0.45));
+  border-radius: var(--af-radius-pill);
+  background: rgba(12, 12, 14, 0.88);
+  color: var(--af-danger, #ff7a6b);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
 }

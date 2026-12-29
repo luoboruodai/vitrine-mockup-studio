@@ -12,6 +12,7 @@ import type * as THREE from 'three';
 import type { EffectComposer as EffectComposerImpl } from 'postprocessing';
 import { evaluateAt, type EvaluatedPose } from '@/anim';
 import { useSceneStore } from '@/store/sceneStore';
+import { seekVideosForExport } from '@/three/media/textureCache';
 
 export type CanvasGetter = () => HTMLCanvasElement | null;
 
@@ -142,6 +143,9 @@ export async function renderFrameAt(time: number): Promise<void> {
 
   const before = useSceneStore.getState();
   if (before.timeline.playing) before.setPlaying(false);
+
+  // 先把视频贴图精确 seek 到本帧时刻并等解码完成，否则整段导出里视频会冻在起始帧
+  await seekVideosForExport(time);
 
   const state = useSceneStore.getState();
   const pose = evaluateAt(state, time);

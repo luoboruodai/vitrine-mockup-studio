@@ -4,7 +4,8 @@
  * 监听 window 的 dragenter / dragover / dragleave / drop：
  * - 阻止浏览器默认的「打开文件并离开当前页面」行为；
  * - 用计数器 + relatedTarget 双重判定处理子元素进出抖动，避免拖放蒙层闪烁或卡住；
- * - 仅在拖入内容包含文件时激活蒙层；
+ * - 仅在拖入内容包含文件（dataTransfer.types 含 'Files'）时激活蒙层，忽略内部模型卡片拖拽；
+ * - 支持按 Esc 取消当前拖拽态，并在连续 3 秒无 dragover 事件时通过看门狗自动复位；
  * - 解析 dataTransfer.files，逐个导入为 MediaAsset 后通过 onAssets 回调抛出；
  * - 组件卸载后自动忽略尚未完成的异步导入，不触发 setState / 回调。
  */
@@ -14,9 +15,12 @@ import type { MediaAsset } from '@/types/scene';
 import { useSceneStore } from '@/store/sceneStore';
 import { ingestFile, isSupportedMediaFile } from './ingest';
 
+const WATCHDOG_TIMEOUT_MS = 3000;
+
 function dragEventHasFiles(e: DragEvent): boolean {
   const types = e.dataTransfer?.types;
   if (!types) return false;
+  // 应用内模型卡片拖拽使用自定义 MIME（application/x-vitrine-model）与 text/plain，不含 'Files'
   return Array.from(types).includes('Files');
 }
 
@@ -38,10 +42,27 @@ export function useFileDrop(onAssets: (assets: MediaAsset[]) => void): { draggin
 
   useEffect(() => {
     mountedRef.current = true;
+    let watchdogTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const clearWatchdog = (): void => {
+      if (watchdogTimer !== null) {
+        clearTimeout(watchdogTimer);
+        watchdogTimer = null;
+      }
+    };
 
     const reset = (): void => {
+      clearWatchdog();
       depthRef.current = 0;
       if (mountedRef.current) setDragging(false);
+    };
+
+    const armWatchdog = (): void => {
+      clearWatchdog();
+      watchdogTimer = setTimeout(() => {
+        watchdogTimer = null;
+        reset();
+      }, WATCHDOG_TIMEOUT_MS);
     };
 
     const onDragEnter = (e: DragEvent): void => {
@@ -51,6 +72,7 @@ export function useFileDrop(onAssets: (assets: MediaAsset[]) => void): { draggin
       if (depthRef.current === 1 && mountedRef.current) {
         setDragging(true);
       }
+      armWatchdog();
     };
 
     const onDragOver = (e: DragEvent): void => {
@@ -60,6 +82,7 @@ export function useFileDrop(onAssets: (assets: MediaAsset[]) => void): { draggin
       if (e.dataTransfer) {
         e.dataTransfer.dropEffect = 'copy';
       }
+      armWatchdog();
     };
 
     const onDragLeave = (e: DragEvent): void => {
@@ -73,6 +96,12 @@ export function useFileDrop(onAssets: (assets: MediaAsset[]) => void): { draggin
       depthRef.current = Math.max(0, depthRef.current - 1);
       if (depthRef.current === 0 && mountedRef.current) {
         setDragging(false);
+      }
+    };
+
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        reset();
       }
     };
 
@@ -122,9 +151,11 @@ export function useFileDrop(onAssets: (assets: MediaAsset[]) => void): { draggin
     window.addEventListener('drop', onDrop);
     window.addEventListener('dragend', onDragEnd);
     window.addEventListener('blur', onWindowBlur);
+    window.addEventListener('keydown', onKeyDown);
 
     return () => {
       mountedRef.current = false;
+      clearWatchdog();
       depthRef.current = 0;
       window.removeEventListener('dragenter', onDragEnter);
       window.removeEventListener('dragover', onDragOver);
@@ -132,6 +163,7 @@ export function useFileDrop(onAssets: (assets: MediaAsset[]) => void): { draggin
       window.removeEventListener('drop', onDrop);
       window.removeEventListener('dragend', onDragEnd);
       window.removeEventListener('blur', onWindowBlur);
+      window.removeEventListener('keydown', onKeyDown);
     };
   }, []);
 

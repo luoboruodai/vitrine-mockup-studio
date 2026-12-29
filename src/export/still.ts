@@ -1,6 +1,12 @@
-import type { ExportSettings, ImageFormat } from '@/types/scene';
+import type { ExportSettings, ImageFormat, MediaAsset } from '@/types/scene';
 import { useSceneStore } from '@/store/sceneStore';
 import { getActiveCanvas, renderFrameAt } from '@/three/stage';
+import {
+  collectVisibleAssetIds,
+  getMediaTextureSnapshot,
+  waitForMediaSettled,
+  type MediaLoadFailure,
+} from '@/three/media';
 import { computeExportSize } from './sizing';
 import { drawTextLayers } from './textOverlay';
 import {
@@ -27,6 +33,101 @@ const IMAGE_EXT: Record<ImageFormat, string> = {
 /** 该图片格式是否支持 alpha 通道 */
 function formatSupportsAlpha(format: ImageFormat): boolean {
   return format === 'png' || format === 'webp';
+}
+
+/** 导出前等待素材进入终态的超时时间（毫秒），与媒体门禁契约对齐 */
+const EXPORT_MEDIA_WAIT_TIMEOUT_MS = 8000;
+
+const VIDEO_SOURCE_RE = /\.(mp4|mov|webm|m4v|ogv|avi|mkv|mpg|mpeg)(?:$|[?#])/i;
+
+/** 当 S1 未提供可读原因时的中文兜底说明 */
+function fallbackFailureReason(code: MediaLoadFailure['code']): string {
+  switch (code) {
+    case 'permission-denied':
+      return '无法读取本地文件，可能被 macOS 隐私权限拦截';
+    case 'not-found':
+      return '文件不存在或已被移动';
+    case 'decode-error':
+      return '媒体解码失败，编码格式可能不受支持';
+    case 'timeout':
+      return `加载超时（${EXPORT_MEDIA_WAIT_TIMEOUT_MS / 1000} 秒内未就绪）`;
+    default:
+      return '未知加载错误';
+  }
+}
+
+/** 判断失败素材是否为视频：优先查 store.assets 的 kind，缺失时按文件名 / URL 扩展名兜底 */
+function isVideoFailure(failure: MediaLoadFailure, asset: MediaAsset | undefined): boolean {
+  if (asset) return asset.kind === 'video';
+  return VIDEO_SOURCE_RE.test(failure.name || '') || VIDEO_SOURCE_RE.test(failure.url || '');
+}
+
+/**
+ * 导出抓帧前的素材门禁：
+ * 等待被引用素材进入终态（ready / error），失败素材逐一弹 toast 指明具体素材与原因。
+ * 任一视频素材失败或全部被引用素材失败时抛错中止导出（不产出空白成片）；
+ * 仅部分图片失败时提示后继续导出。
+ */
+async function ensureExportMediaReady(): Promise<void> {
+  const assetIds = collectVisibleAssetIds();
+  if (assetIds.length === 0) return;
+
+  const reported = await waitForMediaSettled(assetIds, EXPORT_MEDIA_WAIT_TIMEOUT_MS);
+  const reportedById = new Map<string, MediaLoadFailure>();
+  for (const item of reported ?? []) {
+    if (!reportedById.has(item.assetId)) reportedById.set(item.assetId, item);
+  }
+
+  const assetById = new Map<string, MediaAsset>();
+  for (const a of useSceneStore.getState().assets) assetById.set(a.id, a);
+
+  // waitForMediaSettled 超时出口已会补记未就绪素材；这里再按快照复核一次作为兜底，
+  // 确保任何仍未 ready 的素材都被按超时未就绪处理，不会抓出空白贴图。
+  const failures: MediaLoadFailure[] = [];
+  for (const id of assetIds) {
+    const hit = reportedById.get(id);
+    if (hit) {
+      failures.push(hit);
+      continue;
+    }
+    const snap = getMediaTextureSnapshot(id);
+    if (snap.status === 'ready') continue;
+    const asset = assetById.get(id);
+    failures.push({
+      assetId: id,
+      name: asset?.name ?? id,
+      url: asset?.url ?? '',
+      code: snap.status === 'error' ? 'unknown' : 'timeout',
+      message: fallbackFailureReason(snap.status === 'error' ? 'unknown' : 'timeout'),
+    });
+  }
+
+  if (failures.length === 0) return;
+
+  const failedIds = new Set<string>();
+  const details: string[] = [];
+  let hasVideoFailure = false;
+
+  for (const failure of failures) {
+    failedIds.add(failure.assetId);
+    const asset = assetById.get(failure.assetId);
+    const name = asset?.name || failure.name || failure.assetId;
+    const reason = failure.message ? failure.message : fallbackFailureReason(failure.code);
+    useSceneStore.getState().toast(`素材 ${name} 加载失败：${reason}`, 'error');
+
+    if (isVideoFailure(failure, asset)) hasVideoFailure = true;
+    details.push(`${name}：${reason}`);
+  }
+
+  const allFailed = assetIds.length > 0 && assetIds.every((id) => failedIds.has(id));
+  if (hasVideoFailure || allFailed) {
+    const summary = hasVideoFailure
+      ? allFailed
+        ? '全部被引用的素材均加载失败（含视频素材），已中止导出以避免产出空白成片'
+        : '视频素材加载失败，已中止导出以避免产出空白成片'
+      : '全部被引用的素材均加载失败，已中止导出以避免产出空白图片';
+    throw new Error(`${summary}。失败明细：${details.join('；')}`);
+  }
 }
 
 function canvasToBlob(
@@ -65,6 +166,9 @@ export async function exportStill(settings: ExportSettings): Promise<ExportResul
     if (!sourceCanvas) {
       throw new Error('画布尚未就绪，请等待 3D 场景加载完成后再导出');
     }
+
+    // 抓帧前先等媒体贴图就绪；若视频素材或全部素材失败则在此中止，finally 会复位 exporting
+    await ensureExportMediaReady();
 
     const format: ImageFormat = settings.imageFormat ?? 'png';
     const mime = IMAGE_MIME[format];

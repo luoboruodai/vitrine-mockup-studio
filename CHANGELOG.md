@@ -11,6 +11,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Apple Developer ID 正式签名与公证（notarization）、Windows 代码签名与自动更新（详见 README「路线图」）。
 
+## [1.0.1] - 2026-12-29
+
+### Fixed
+
+- **启动即被全屏拖拽遮罩覆盖、无法进入主界面（P0）**：根因为 `DropOverlay` 将 `useFileDrop` 返回的 `{ dragging }` 对象直接当作布尔值使用，对象恒为 truthy 导致遮罩常驻。现改为正确解构拖拽布尔状态，遮罩仅在真实拖入文件时显示。
+- **拖拽状态可能无法复位**：修复文件拖出窗口或松手于窗口外时拖拽状态可能残留的问题，新增 Esc 键取消拖拽状态，以及无 `dragover` 事件时的超时自动复位机制。
+- **视频贴图首帧可能黑屏**：修复视频贴图首帧可能黑屏的问题，纹理就绪判定等待 `loadeddata` / `canplay` 事件且 `readyState >= 2` 后再标记就绪，并对首帧时间做安全偏移。
+- **导出视频时视频贴图冻结在起始帧**：导出逐帧渲染前，将视频贴图精确 seek 到对应时间轴时刻（先暂停自由播放，并按视频时长取模同步循环进度），等待 `seeked` 解码完成后再抓帧；解码失败立即中止导出，seek 超时允许一次有界重试、仍超时则中止导出，不再静默产出冻结在起始帧或解码失败的画面。
+- **新增导出前素材就绪门禁**：静帧导出、视频导出与无头 CLI 导出前，先等待素材进入就绪或失败终态；素材加载失败（如本地文件被 macOS 隐私权限拦截、编码不受支持或文件损坏、加载超时）或等待超时时，明确报出素材名称与失败原因；任一视频素材失败或全部被引用素材失败时中止导出，仅部分图片素材失败时给出警告后继续导出，不再静默导出空白样机。门禁与逐帧视频同步均只统计当前可见对象引用的素材，隐藏对象（`visible: false`）的素材不纳入；等待超时出口会为仍未就绪且无失败记录的素材补记超时原因，避免漏报。
+- **素材面板加载失败提示**：素材面板为加载失败的素材显示警示徽标，悬停徽标可查看具体失败原因（本地文件读取受限、编码不受支持或文件损坏、加载超时等），失败状态随素材加载结果更新。
+- **窗口状态恢复时标题栏可能落在屏幕外**：恢复上次保存的窗口位置前，先校验窗口在至少一个现存显示器的工作区内露出足够的标题栏可拖拽条带（窗口顶部 40px 中段与目标工作区横向重叠 ≥120px、纵向重叠 ≥24px，兼容多屏负坐标），不满足时回退居中显示；窗口尺寸按目标显示器工作区（优先窗口中心所在屏，其次重叠面积最大屏，回退主屏）的可用宽高限幅，避免窗口与标题栏超出屏幕工作区。
+- **视频元数据探测跨域设置收紧**：视频元数据探测（`probeVideo`）仅在 `http(s)` 地址下设置 `crossOrigin = 'anonymous'`；在原先已排除 `file:` 的基础上，本轮新增排除 `data:` 与 `blob:` 协议（图片与视频纹理加载原先即仅对 `http(s)` 设置 `crossOrigin`，本轮未改动该赋值逻辑）。
+
+### Changed
+
+- **默认窗口尺寸自适应与记忆**：默认窗口尺寸由硬编码 `1520×940` 改为按主显示器工作区自适应（约 82%×84%，上限 1440×900）并居中显示，同时记忆上次的窗口尺寸与位置。
+- **拖拽导入提示轻量化**：拖拽导入提示由全屏模糊黑幕改为居中紧凑卡片，导入过程中主界面保持可见，不再遮挡工作区。
+
+> **验证边界说明**：本条目仅陈述本轮代码改动内容，不构成测试或真机验收结论；Windows 版本未在真实 Windows 硬件上运行验证；macOS 安装包仍为 ad-hoc 签名、未经 Apple 公证，Windows 安装包未做代码签名。
+
 ## [1.0.0] - 2026-12-29
 
 首个以 **Vitrine · 范样橱窗** 品牌发布的版本，提供 macOS（Apple Silicon / Intel）与 Windows（x64）桌面安装包及无头批量渲染 CLI。
@@ -58,5 +78,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CLI 无头模式收尾健壮性**：修复任务单缺少 `resultFile` 时拿 `undefined` 调用 `save-file-silent` 报错的问题（改为打印 `[vitrine-cli]` 提示并跳过写结果文件），并加固打包版 CLI 在渲染完成 / 结果文件落盘后通过 `app.quit()` 自动退出（不再在 macOS 上因 `window-all-closed` 默认行为而挂起）。
 - **视频导出链路确定性缺陷修复（`src/export/video.ts`）**：非有限时长（`Infinity` / `NaN`）回退有限值以防 `totalFrames` 死循环；GIF 总帧数先夹在 `[1, 300]` 再反推步长，修复超长时长反而突破帧数上限的问题；修复透明 GIF 中亮色全透明像素被最近色算法误映射到不透明色（导致背景色块）的问题，对 alpha 二值化后的透明像素强制指向 `transparentIndex`；为编码器 `flush()` 与封装 `muxChain` 纳入 `AbortSignal` 与编码器错误唤醒保护，避免编码器报错但未 reject `flush` 时永久挂起；把 `addVideoTrack` / `output.start()` 纳入统一 `try/finally` 清理路径，并修复 alpha 编码入队失败与 `new VideoFrame` 抛错时的 `VideoFrame` 泄漏（真机编码验证状态见上方说明）。
 
-[Unreleased]: https://github.com/luoboruodai/vitrine-mockup-studio/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/luoboruodai/vitrine-mockup-studio/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/luoboruodai/vitrine-mockup-studio/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/luoboruodai/vitrine-mockup-studio/releases/tag/v1.0.0
