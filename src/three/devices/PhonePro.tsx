@@ -9,6 +9,7 @@ import type { MaterialPresetId } from '@/three/materials';
 import type { ModelDefinition, ModelRenderProps } from '@/types/scene';
 import {
   CameraLens,
+  SCREEN_LAYER_GAP,
   ScreenPlane,
   boolParam,
   colorParam,
@@ -32,6 +33,10 @@ const D = 0.85;
 const SCREEN_W = 7.22;
 const SCREEN_H = (SCREEN_W * 19.5) / 9; // 15.643 cm，精确 9:19.5
 const SCREEN_R = 0.8;
+
+const GLASS_D = 0.07;
+const GLASS_FRONT_Z = D / 2 + 0.02;
+const ISLAND_D = 0.018;
 
 const BODY_COLORS: Record<string, string> = {
   'titanium-natural': '#9d968b',
@@ -129,14 +134,14 @@ function PhoneProComponent({ params, slots }: ModelRenderProps): React.JSX.Eleme
   // 核心机身与玻璃几何
   const frameGeom = useDisposable(() => createSlabGeometry(W, H, D, 0.98, 0.14, 20, 4), []);
   const frontGlassGeom = useDisposable(
-    () => createSlabGeometry(W - 0.22, H - 0.22, 0.07, 0.88, 0.015, 18, 2),
+    () => createSlabGeometry(W - 0.22, H - 0.22, GLASS_D, 0.88, 0.015, 18, 2),
     [],
   );
   const backGlassGeom = useDisposable(
     () => createSlabGeometry(W - 0.24, H - 0.24, 0.07, 0.88, 0.015, 18, 2),
     [],
   );
-  const islandGeom = useDisposable(() => createPillGeometry(1.88, 0.52, 0.018, 0.004, 12), []);
+  const islandGeom = useDisposable(() => createPillGeometry(1.88, 0.52, ISLAND_D, 0.004, 12), []);
   const earpieceGeom = useDisposable(() => createPillGeometry(1.15, 0.05, 0.01, 0, 6), []);
   const frontCamGeom = useDisposable(
     () => new THREE.CylinderGeometry(0.11, 0.11, 0.012, 16),
@@ -171,7 +176,7 @@ function PhoneProComponent({ params, slots }: ModelRenderProps): React.JSX.Eleme
     [],
   );
 
-  const screenZ = D / 2 + 0.024;
+  const screenZ = GLASS_FRONT_Z + SCREEN_LAYER_GAP;
   const plateauZ = -D / 2 - plateauDepth / 2 + 0.01;
   const lensBaseZ = -D / 2 - plateauDepth + 0.01;
   const camCX = 1.82;
@@ -186,7 +191,7 @@ function PhoneProComponent({ params, slots }: ModelRenderProps): React.JSX.Eleme
       <mesh
         geometry={frontGlassGeom}
         material={frontGlassMat}
-        position={[0, 0, D / 2 - 0.015]}
+        position={[0, 0, GLASS_FRONT_Z - GLASS_D / 2]}
         receiveShadow
       />
       <mesh
@@ -203,27 +208,28 @@ function PhoneProComponent({ params, slots }: ModelRenderProps): React.JSX.Eleme
         height={SCREEN_H}
         radius={SCREEN_R}
         texture={screenTex}
+        slot={slots.screen}
         brightness={screenBrightness}
         roughness={screenRough}
         position={[0, 0, screenZ]}
       />
 
-      {/* 灵动岛 + 前摄 + 顶部微缝听筒 */}
+      {/* 灵动岛 + 前摄 + 顶部微缝听筒（均位于屏幕前方真实高度，不共面穿插） */}
       <mesh
         geometry={islandGeom}
         material={islandMat}
-        position={[0, SCREEN_H / 2 - 0.62, screenZ + 0.012]}
+        position={[0, SCREEN_H / 2 - 0.62, screenZ + ISLAND_D / 2 + 0.004]}
       />
       <mesh
         geometry={frontCamGeom}
         material={darkDetailMat}
         rotation={[Math.PI / 2, 0, 0]}
-        position={[0.52, SCREEN_H / 2 - 0.62, screenZ + 0.022]}
+        position={[0.52, SCREEN_H / 2 - 0.62, screenZ + ISLAND_D + 0.011]}
       />
       <mesh
         geometry={earpieceGeom}
         material={darkDetailMat}
-        position={[0, H / 2 - 0.09, screenZ - 0.004]}
+        position={[0, H / 2 - 0.09, GLASS_FRONT_Z + 0.006]}
       />
 
       {/* 背部三摄模组（凸起台阶 + 三枚蓝宝石镜片 + 闪光灯 + LiDAR） */}

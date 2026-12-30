@@ -1,12 +1,18 @@
 /**
- * 全屏背景球（S07 独占）
+ * 全屏无缝背景球（S07 独占）
  *
- * 一颗始终跟随相机位置的大球（半径 400cm，远小于 far 平面），关闭深度测试与写入、
- * 以 renderOrder = -1000 最先绘制，等价于锁死在视口上的无限远背景板：
- * - mode 0：纯色（支持透明度）
- * - mode 1：线性渐变（任意数量色标，角度遵循 CSS linear-gradient 约定：0° 自下而上，180° 自上而下）
- * - mode 2：径向渐变（中心向四角扩散，按视口宽高比校正为正圆）
- * - mode 3：图片背景（cover 适配视口 + 13 抽样各向同性模糊 + 透明度）
+ * 一颗始终跟随相机位置的大球，关闭深度测试与写入、以 renderOrder = -1000 最先绘制，
+ * 锁死在视口上作为无限远无缝背景板：
+ * - mode 0：纯色（支持透明度与关键帧动画）
+ * - mode 1：线性渐变（任意色标，角度遵循 CSS linear-gradient 约定：0° 自下而上）
+ * - mode 2：径向渐变（中心向最远角扩散，按视口宽高比校正为圆，对应 CSS radial-gradient circle）
+ * - mode 3：图片背景（cover 适配视口 + 双环 17 抽样柔和模糊 + 透明度）
+ *
+ * 色彩管线根因修复：
+ * PostFX 链尾使用 ACES Filmic 对全画面做色调映射，普通 ShaderMaterial 输出的线性色会被
+ * ACES 再次压暗/偏色，导致背景 hex 色标与 CSS 预览条不一致（#e4e1da 被压成灰米色）。
+ * 这里先算出目标显示色（含 uOpacity 预乘），再经 ACES 解析逆变换写回 HDR 线性值，
+ * 经 PostFX ACES + sRGB 编码后精确还原用户选择的色标颜色。
  */
 
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
@@ -37,6 +43,40 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform sampler2D uMap;
   uniform float uImageAspect;
   uniform float uBlur;
+  uniform float uExposure;
+  uniform mat3 uAcesInputInv;
+  uniform mat3 uAcesOutputInv;
+
+  vec3 linearToSrgb(vec3 c) {
+    c = max(c, vec3(0.0));
+    vec3 lo = c * 12.92;
+    vec3 hi = 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055;
+    return mix(lo, hi, step(vec3(0.0031308), c));
+  }
+
+  vec3 srgbToLinear(vec3 c) {
+    c = max(c, vec3(0.0));
+    vec3 lo = c / 12.92;
+    vec3 hi = pow((c + 0.055) / 1.055, vec3(2.4));
+    return mix(lo, hi, step(vec3(0.04045), c));
+  }
+
+  // 与 Three.js ACESFilmicToneMapping 中 RRTAndODTFit 对应的逐通道解析逆函数
+  vec3 rrtOdtFitInverse(vec3 y) {
+    y = clamp(y, vec3(0.0005), vec3(0.995));
+    vec3 a = vec3(1.0) - 0.983729 * y;
+    vec3 b = 0.0245786 - 0.432951 * y;
+    vec3 c = -0.000090537 - 0.238081 * y;
+    vec3 disc = max(b * b - 4.0 * a * c, vec3(0.0));
+    return (-b + sqrt(disc)) / (2.0 * a);
+  }
+
+  vec3 inverseAcesFilmic(vec3 targetLinear) {
+    vec3 y1 = uAcesOutputInv * max(targetLinear, vec3(0.0));
+    vec3 v = rrtOdtFitInverse(y1);
+    vec3 x = uAcesInputInv * v;
+    return clamp(max(x, vec3(0.0)) * (0.6 / max(uExposure, 1e-3)), vec3(0.0), vec3(64.0));
+  }
 
   vec3 sampleGradient(float t) {
     if (uStopCount <= 1) return uStopColors[0];
@@ -68,22 +108,20 @@ const FRAGMENT_SHADER = /* glsl */ `
     if (uBlur <= 0.0005) {
       return texture2D(uMap, clamp(base, 0.001, 0.999)).rgb;
     }
-    float r = uBlur * 0.045;
+    float r = uBlur * 0.055;
     vec2 aspectFix = vec2(1.0 / max(screenAspect, 1e-4), 1.0);
-    vec3 acc = texture2D(uMap, clamp(base, 0.001, 0.999)).rgb * 4.0;
-    float wSum = 4.0;
+    vec3 acc = texture2D(uMap, clamp(base, 0.001, 0.999)).rgb * 2.0;
+    float wSum = 2.0;
 
-    // 内圈 8 抽样
     for (int i = 0; i < 8; i++) {
       float a = float(i) * 0.7853981634;
-      vec2 off = vec2(cos(a), sin(a)) * r * aspectFix;
+      vec2 off = vec2(cos(a), sin(a)) * r * 0.45 * aspectFix;
       acc += texture2D(uMap, clamp(base + off, 0.001, 0.999)).rgb * 1.5;
       wSum += 1.5;
     }
-    // 外圈 4 抽样（45° 偏移，填补内圈空隙）
-    for (int j = 0; j < 4; j++) {
-      float a = float(j) * 1.5707963268 + 0.7853981634;
-      vec2 off = vec2(cos(a), sin(a)) * r * 2.0 * aspectFix;
+    for (int j = 0; j < 8; j++) {
+      float a = float(j) * 0.7853981634 + 0.3926990817;
+      vec2 off = vec2(cos(a), sin(a)) * r * aspectFix;
       acc += texture2D(uMap, clamp(base + off, 0.001, 0.999)).rgb;
       wSum += 1.0;
     }
@@ -96,14 +134,12 @@ const FRAGMENT_SHADER = /* glsl */ `
 
     vec3 col = uColor;
     if (uMode == 1) {
-      // 线性渐变：按 CSS 角度在宽高比校正后的平面上投影
       vec2 dir = vec2(sin(uAngle), cos(uAngle));
       vec2 p = (uv - 0.5) * vec2(screenAspect, 1.0);
       float maxProj = 0.5 * (abs(dir.x) * screenAspect + abs(dir.y));
       float t = clamp(dot(p, dir) / max(2.0 * maxProj, 1e-4) + 0.5, 0.0, 1.0);
       col = sampleGradient(t);
     } else if (uMode == 2) {
-      // 径向渐变：中心到四角
       vec2 p = (uv - 0.5) * vec2(screenAspect, 1.0);
       float maxR = 0.5 * length(vec2(screenAspect, 1.0));
       float t = clamp(length(p) / max(maxR, 1e-4), 0.0, 1.0);
@@ -112,7 +148,10 @@ const FRAGMENT_SHADER = /* glsl */ `
       col = sampleImage(uv, screenAspect);
     }
 
-    gl_FragColor = vec4(col, uOpacity);
+    // 先在显示 sRGB 域应用不透明度（premultipliedAlpha 画布要求预乘值），再转线性做 ACES 逆变换
+    vec3 outSrgb = linearToSrgb(col) * uOpacity;
+    vec3 outLinear = srgbToLinear(outSrgb);
+    gl_FragColor = vec4(inverseAcesFilmic(outLinear), uOpacity);
   }
 `;
 
@@ -136,10 +175,10 @@ function normalizeStops(stops: GradientStop[], fallback: string): { colors: THRE
   return { colors, positions, count: sorted.length };
 }
 
-/** BackdropState.blur 兼容 0..1 归一化与 0..20px 两种滑杆量程 */
+/** BackdropState.blur 兼容 0..1 归一化与 0..40px 滑杆量程（SceneBackdropSection max=40） */
 function normalizeBlur(blur: number): number {
   if (!Number.isFinite(blur) || blur <= 0) return 0;
-  return blur > 1 ? Math.min(blur / 20, 1) : Math.min(blur, 1);
+  return blur > 1 ? Math.min(blur / 40, 1) : Math.min(blur, 1);
 }
 
 export interface BackdropDomeProps {
@@ -161,20 +200,23 @@ export function BackdropDome({
 }: BackdropDomeProps) {
   const gl = useThree((s) => s.gl);
   const camera = useThree((s) => s.camera);
-  const size = useThree((s) => s.size);
-  const dpr = useThree((s) => s.viewport.dpr);
   const meshRef = useRef<THREE.Mesh>(null);
+  const scratchBuf = useMemo(() => new THREE.Vector2(), []);
 
   const material = useMemo(() => {
+    // GLSL mat3 与 Matrix3.fromArray 均为列主序，与 Three 内置 ACES 矩阵字面量一致
+    const acesInInv = new THREE.Matrix3()
+      .fromArray([0.59719, 0.076, 0.0284, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777])
+      .invert();
+    const acesOutInv = new THREE.Matrix3()
+      .fromArray([1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602])
+      .invert();
     const stops = normalizeStops(backdrop.gradientStops, backdrop.color);
     return new THREE.ShaderMaterial({
       vertexShader: VERTEX_SHADER,
       fragmentShader: FRAGMENT_SHADER,
       side: THREE.BackSide,
-      // 必须为 false：Three.js 的 renderOrder 只在「不透明队列」与「透明队列」内部各自排序，
-      // 若置 true 则背景球会被归入透明队列、排在所有不透明模型之后绘制，配合 depthTest:false
-      // 会把整个场景盖死。置 false 后进入不透明队列，renderOrder = -1000 保证它最先绘制，
-      // NoBlending 直接把 (col, uOpacity) 写入帧缓冲（透明导出同样正确）。
+      // 保持不透明队列：renderOrder = -1000 最先绘制，NoBlending 直接写入颜色与 alpha
       transparent: false,
       depthTest: false,
       depthWrite: false,
@@ -191,6 +233,9 @@ export function BackdropDome({
         uMap: { value: null },
         uImageAspect: { value: 16 / 9 },
         uBlur: { value: 0 },
+        uExposure: { value: 1 },
+        uAcesInputInv: { value: acesInInv },
+        uAcesOutputInv: { value: acesOutInv },
       },
     });
     // 材质实例只创建一次，后续全部通过 uniforms 增量更新
@@ -205,7 +250,7 @@ export function BackdropDome({
     }
   }, [layer]);
 
-  // 动画驱动：backdrop.opacity 关键帧直接写 uniform（S09 在 EvaluatedPose 中以可选字段补齐）
+  // 动画驱动：backdrop.opacity 关键帧直接写 uniform
   const baseOpacityRef = useRef(backdrop.opacity);
   baseOpacityRef.current = backdrop.opacity;
   useEffect(() => {
@@ -239,18 +284,15 @@ export function BackdropDome({
     u.uBlur.value = normalizeBlur(backdrop.blur);
   }, [material, backdrop, shaderMode, texture, imageAspect]);
 
-  // 分辨率跟随绘图缓冲（物理像素，与 gl_FragCoord 对齐）
-  useEffect(() => {
-    const buf = new THREE.Vector2();
-    gl.getDrawingBufferSize(buf);
-    (material.uniforms.uResolution.value as THREE.Vector2).copy(buf);
-  }, [gl, material, size.width, size.height, dpr]);
-
-  // 背景球始终跟随相机，保证任何机位下都完整铺满视口
+  // 背景球跟随相机；分辨率与曝光每帧从渲染器读取，保证导出改 DPR / 改曝光时即时精确对齐
   useFrame(() => {
     const mesh = meshRef.current;
     if (!mesh) return;
     mesh.position.copy(camera.position);
+    gl.getDrawingBufferSize(scratchBuf);
+    const res = material.uniforms.uResolution.value as THREE.Vector2;
+    if (res.x !== scratchBuf.x || res.y !== scratchBuf.y) res.copy(scratchBuf);
+    material.uniforms.uExposure.value = gl.toneMappingExposure;
   });
 
   return (
@@ -261,7 +303,7 @@ export function BackdropDome({
       frustumCulled={false}
       raycast={() => null}
     >
-      <sphereGeometry args={[400, 48, 32]} />
+      <sphereGeometry args={[10, 32, 16]} />
     </mesh>
   );
 }

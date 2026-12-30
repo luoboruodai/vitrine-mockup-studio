@@ -1,13 +1,14 @@
 /**
- * 场景对象渲染（S07 独占）
+ * 场景对象渲染（第 4 席 · 构图与选中提示）
  *
  * - 遍历 `store.objects`（跳过 `!visible`），经 `getModel` / `resolveParams` 渲染各席位模型
  * - 每个对象拆成独立 `<SceneObjectItem>`（以 `${id}:${modelId}` 为 key），
  *   保证 `def.slots` 在组件生命周期内恒定，从而安全地逐槽位调用 `useSlotTexture`
  * - transform 全部命令式写入（度→弧度），不挂 JSX props，避免 React 重渲染覆盖动画姿态；
  *   播放 / 导出时由姿态总线的 `objectTransforms` 覆盖
- * - 选中态：点击选中（stopPropagation），脚下渲染一圈极细的酸柠色 `#d8ff4a` 地面指示环
- *   （呼吸微动画，位于 layer 1，不进入接触阴影与地面反射，导出时隐藏）
+ * - 选中态：点击选中（stopPropagation）。去掉原先大号酸柠色发光呼吸圆环（易抢视觉、近景成大弧线、干扰取景判断），
+ *   改为克制的 1px 细线地面四角括线（柔和中性灰，无发光、无呼吸缩放、紧贴真实占地外沿），
+ *   位于 layer 1（不进接触阴影与地面反射）、禁用射线拾取，导出时一律隐藏（绝不进入导出画面）。
  */
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -26,9 +27,10 @@ import type {
   Transform,
 } from '@/types/scene';
 import { registerPoseApplier } from './canvasBridge';
-import { STAGE_LAYER_UI } from './StageRig';
+import { STAGE_LAYER_CUE } from './StageRig';
 
-const SELECTION_COLOR = '#d8ff4a';
+/** 克制的选中提示色：低饱和暖灰，在深浅棚拍背景下都不过曝、不抢主体 */
+const SELECTION_CUE_COLOR = '#9a958c';
 
 function applyTransform(group: THREE.Group, t: Transform): void {
   group.position.set(t.position[0], t.position[1], t.position[2]);
@@ -40,64 +42,64 @@ function applyTransform(group: THREE.Group, t: Transform): void {
   group.scale.set(t.scale[0], t.scale[1], t.scale[2]);
 }
 
-interface SelectionRingProps {
+interface SelectionCueProps {
   targetRef: React.RefObject<THREE.Group | null>;
-  radius: number;
+  halfX: number;
+  halfZ: number;
   floorY: number;
 }
 
-/** 极细酸柠色地面指示环 + 柔和外晕，跟随对象 XZ 位移并做呼吸微动画 */
-function SelectionRing({ targetRef, radius, floorY }: SelectionRingProps) {
+/** 细线四角括线：仅画四个 L 角标，不连成环、无填充光晕、无呼吸动画 */
+function SelectionCue({ targetRef, halfX, halfZ, floorY }: SelectionCueProps) {
   const groupRef = useRef<THREE.Group>(null);
-  const coreMatRef = useRef<THREE.MeshBasicMaterial>(null);
-  const haloMatRef = useRef<THREE.MeshBasicMaterial>(null);
 
   useLayoutEffect(() => {
-    groupRef.current?.traverse((o) => o.layers.set(STAGE_LAYER_UI));
+    groupRef.current?.traverse((o) => o.layers.set(STAGE_LAYER_CUE));
   }, []);
 
-  useFrame(({ clock }) => {
-    const ring = groupRef.current;
+  useFrame(() => {
+    const g = groupRef.current;
     const target = targetRef.current;
-    if (!ring || !target) return;
-
-    ring.position.set(target.position.x, floorY + 0.06, target.position.z);
-
-    const wave = Math.sin(clock.elapsedTime * 2.8);
-    ring.scale.setScalar(1 + 0.018 * wave);
-    if (coreMatRef.current) coreMatRef.current.opacity = 0.66 + 0.26 * wave;
-    if (haloMatRef.current) haloMatRef.current.opacity = 0.16 + 0.08 * wave;
+    if (!g || !target) return;
+    const y = Math.max(floorY, target.position.y) + 0.08;
+    g.position.set(target.position.x, y, target.position.z);
   });
 
-  const inner = Math.max(radius, 2.5);
-  const thickness = THREE.MathUtils.clamp(inner * 0.022, 0.18, 0.42);
+  const positions = useMemo(() => {
+    const hx = Math.max(1.5, halfX);
+    const hz = Math.max(1.5, halfZ);
+    const arm = THREE.MathUtils.clamp(Math.min(hx, hz) * 0.3, 1.0, 12);
+    const pts: number[] = [];
+    const corners: ReadonlyArray<readonly [number, number]> = [
+      [-hx, -hz],
+      [hx, -hz],
+      [hx, hz],
+      [-hx, hz],
+    ];
+    for (const [cx, cz] of corners) {
+      const sx = cx < 0 ? 1 : -1;
+      const sz = cz < 0 ? 1 : -1;
+      // 每角两段短线（沿 X 与沿 Z）
+      pts.push(cx, 0, cz, cx + sx * arm, 0, cz);
+      pts.push(cx, 0, cz, cx, 0, cz + sz * arm);
+    }
+    return new Float32Array(pts);
+  }, [halfX, halfZ]);
 
   return (
-    <group ref={groupRef} rotation={[-Math.PI / 2, 0, 0]} renderOrder={10}>
-      <mesh raycast={() => null}>
-        <ringGeometry args={[inner, inner + thickness, 96]} />
-        <meshBasicMaterial
-          ref={coreMatRef}
-          color={SELECTION_COLOR}
+    <group ref={groupRef} renderOrder={10}>
+      <lineSegments raycast={() => null}>
+        <bufferGeometry>
+          <bufferAttribute attach="attributes-position" args={[positions, 3]} />
+        </bufferGeometry>
+        <lineBasicMaterial
+          color={SELECTION_CUE_COLOR}
           transparent
-          opacity={0.8}
+          opacity={0.85}
           depthWrite={false}
-          side={THREE.DoubleSide}
           toneMapped={false}
         />
-      </mesh>
-      <mesh raycast={() => null}>
-        <ringGeometry args={[inner + thickness, inner + thickness * 4.2, 96]} />
-        <meshBasicMaterial
-          ref={haloMatRef}
-          color={SELECTION_COLOR}
-          transparent
-          opacity={0.18}
-          depthWrite={false}
-          side={THREE.DoubleSide}
-          toneMapped={false}
-        />
-      </mesh>
+      </lineSegments>
     </group>
   );
 }
@@ -158,19 +160,22 @@ function SceneObjectItem({ object, def, assetMap, selected, playing, exporting }
     });
   }, [object.id]);
 
-  // 依据对象包围盒估算脚下指示环半径（模型或参数变化后重算）
-  const [ringRadius, setRingRadius] = useState(12);
+  // 依据对象真实占地 XZ 半宽半深放置细线角标（紧贴主体外沿，不再用可放大到 75cm 的大圆环）
+  const [cueFootprint, setCueFootprint] = useState<[number, number]>([8, 8]);
   useLayoutEffect(() => {
+    if (!selected || exporting) return;
     const g = groupRef.current;
     if (!g) return;
     g.updateWorldMatrix(true, true);
     const box = new THREE.Box3().setFromObject(g);
     if (box.isEmpty()) return;
     const size = box.getSize(new THREE.Vector3());
-    const footprint = Math.max(size.x, size.z) * 0.5;
-    if (!Number.isFinite(footprint) || footprint <= 0) return;
-    setRingRadius(THREE.MathUtils.clamp(footprint * 1.22, 3.5, 75));
-  }, [def, params, object.transform.scale]);
+    if (!Number.isFinite(size.x) || !Number.isFinite(size.z) || size.x <= 0 || size.z <= 0) return;
+    setCueFootprint([
+      THREE.MathUtils.clamp(size.x * 0.5 + 1.0, 2.2, 160),
+      THREE.MathUtils.clamp(size.z * 0.5 + 1.0, 2.2, 160),
+    ]);
+  }, [def, params, object.transform, selected, exporting]);
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     if (exporting) return;
@@ -195,7 +200,12 @@ function SceneObjectItem({ object, def, assetMap, selected, playing, exporting }
         <Component object={object} params={params} slots={slots} playing={playing || exporting} />
       </group>
       {selected && !exporting && (
-        <SelectionRing targetRef={groupRef} radius={ringRadius} floorY={floorY} />
+        <SelectionCue
+          targetRef={groupRef}
+          halfX={cueFootprint[0]}
+          halfZ={cueFootprint[1]}
+          floorY={floorY}
+        />
       )}
     </>
   );

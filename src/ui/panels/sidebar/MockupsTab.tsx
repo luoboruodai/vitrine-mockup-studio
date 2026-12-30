@@ -253,6 +253,38 @@ function ModelGlyph({
         </>
       );
       break;
+    case 'print-lightbox':
+      body = (
+        <>
+          <path d="M12 11 L12 34 L52 34 L52 11" {...common} />
+          <line x1="12" y1="15" x2="16" y2="15" stroke={hi} strokeWidth="1.6" strokeLinecap="round" />
+          <line x1="48" y1="15" x2="52" y2="15" stroke={hi} strokeWidth="1.6" strokeLinecap="round" />
+          <rect x="16" y="3" width="32" height="29" rx="2.6" {...common} fill="var(--af-surface)" />
+          <rect x="20" y="7" width="24" height="21" rx="0.8" fill={hi} fillOpacity={fillOp} stroke={hi} strokeWidth="1" />
+          <line x1="22" y1="34" x2="22" y2="39" stroke={stroke} strokeWidth="1.3" />
+          <line x1="42" y1="34" x2="42" y2="39" stroke={stroke} strokeWidth="1.3" />
+          <line x1="7" y1="39.5" x2="57" y2="39.5" stroke={stroke} strokeWidth="2.4" strokeLinecap="round" />
+        </>
+      );
+      break;
+    case 'print-poster-triptych':
+      body = (
+        <>
+          {[4, 24, 44].map((x) => (
+            <g key={x}>
+              <rect x={x} y="5" width="16" height="30" rx="0.8" {...common} />
+              {x === 24 ? (
+                <rect x={x + 2.5} y="8" width="11" height="24" fill={hi} fillOpacity={fillOp} stroke={hi} strokeWidth="1" />
+              ) : (
+                <rect x={x + 2.5} y="8" width="11" height="24" fill="var(--af-surface)" stroke={stroke} strokeWidth="0.9" />
+              )}
+              <line x1={x + 8} y1="35" x2={x + 8} y2="39.5" stroke={stroke} strokeWidth="1.2" />
+              <line x1={x + 4} y1="39.5" x2={x + 12} y2="39.5" stroke={stroke} strokeWidth="1.3" strokeLinecap="round" />
+            </g>
+          ))}
+        </>
+      );
+      break;
     case 'pack-beverage-can':
       body = (
         <>
@@ -337,6 +369,29 @@ function ModelGlyph({
           <rect x="16" y="21" width="32" height="19" rx="1" {...common} />
           <rect x="13" y="14" width="38" height="8" rx="1" {...common} />
           <rect x="22" y="28" width="20" height="8" fill={hi} fillOpacity={fillOp} stroke="none" />
+        </>
+      );
+      break;
+    case 'pack-coffee-pouch':
+      body = (
+        <>
+          <path d="M19 11 L45 11 L46.8 39 L17.2 39 Z" {...common} />
+          <path d="M19.5 5.5 L44.5 5.5 L45 11 L19 11 Z" {...common} />
+          <line x1="19" y1="8.2" x2="45" y2="8.2" stroke={hi} strokeWidth="1.7" strokeLinecap="round" />
+          <path d="M21.2 11 L21.8 39 M42.8 11 L42.2 39" {...common} strokeWidth="1" />
+          <rect x="23" y="18" width="18" height="14.5" rx="1" fill={hi} fillOpacity={fillOp} stroke={hi} strokeWidth="1" />
+          <circle cx="32" cy="14.4" r="1.35" {...common} strokeWidth="1" />
+        </>
+      );
+      break;
+    case 'pack-paper-cup':
+      body = (
+        <>
+          <path d="M19 13 L45 13 L41.2 40 L22.8 40 Z" {...common} />
+          <path d="M17 13 L16 8.5 C16 5.5 48 5.5 48 8.5 L47 13 Z" {...common} fill="var(--af-surface)" />
+          <line x1="20" y1="10.2" x2="44" y2="10.2" stroke={stroke} strokeWidth="1.1" />
+          <path d="M20.3 20 L43.7 20 L41.9 30 L22.1 30 Z" fill={hi} fillOpacity={fillOp} stroke={hi} strokeWidth="1" />
+          <path d="M27.5 5.6 C27.5 3.4 36.5 3.4 36.5 5.6" {...common} strokeWidth="1.1" />
         </>
       );
       break;
@@ -476,14 +531,18 @@ export function MockupsTab(): React.JSX.Element {
     );
   }, [search, category]);
 
-  // 与 switchPrimaryMockup 的目标解析保持一致：主样机卡片高亮当前选中的非 set 对象型号；
-  // 无选中主样机时不高亮任何非 set 卡（此时点击走 addObject 追加并选中，不会出现「点已高亮卡反而叠加」）
-  const activePrimaryTarget = objects.find(
-    (o) => o.id === selectedObjectId && !isSetModelId(o.modelId),
-  );
+  // 与 store.switchPrimaryMockup 的目标解析严格一致（纯派生，不改 store）：
+  // 非 set 主样机目标 = ① 当前选中的非 set 对象 → ② 场景中第一个非 set 对象（选中场景装置或未选中对象时回退首产品）→ ③ 无。
+  // 仅当场景确实没有任何非 set 产品时点击才走 addObject 追加；其余点击均为原地切换，不叠加新对象。
+  // set 陈设目标 = ① 当前选中的 set 对象 → ② 场景中第一个 set 对象 → ③ 无。
+  const activePrimaryTarget =
+    objects.find((o) => o.id === selectedObjectId && !isSetModelId(o.modelId)) ??
+    objects.find((o) => !isSetModelId(o.modelId)) ??
+    null;
   const activeSetTarget =
     objects.find((o) => o.id === selectedObjectId && isSetModelId(o.modelId)) ??
-    objects.find((o) => isSetModelId(o.modelId));
+    objects.find((o) => isSetModelId(o.modelId)) ??
+    null;
 
   const isModelActive = (m: ModelDefinition): boolean => {
     if (isSetModelId(m.id)) return activeSetTarget?.modelId === m.id;
@@ -562,8 +621,12 @@ export function MockupsTab(): React.JSX.Element {
             const active = isModelActive(m);
             const setCard = isSetModelId(m.id);
             const actionTip = setCard
-              ? `点击将场景陈设切换为「${m.nameZh}」（不替换主样机）`
-              : `点击切换当前样机为「${m.nameZh}」（保留贴图与姿态）`;
+              ? activeSetTarget
+                ? `点击将当前场景陈设切换为「${m.nameZh}」（不替换主样机）`
+                : `点击添加场景陈设「${m.nameZh}」（不替换主样机）`
+              : activePrimaryTarget
+                ? `点击切换当前主样机为「${m.nameZh}」（原地替换不叠加，保留可迁移贴图与姿态）`
+                : `点击添加主样机「${m.nameZh}」到场景`;
             return (
               <div
                 key={m.id}

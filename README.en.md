@@ -23,7 +23,7 @@ A *vitrine* is the glass display case of a gallery or concept store. Vitrine pla
 
 ## Core Features
 
-- **37 procedural 3D mockups**: 9 devices, 10 print & editorial pieces, 9 packaging objects, 4 apparel items, and 5 stage sets. Built in centimeter-scale Three.js geometry with zero external GLB or HDR file dependencies, backed by 18 PBR material presets (titanium, brushed metal, frosted glass, raw clay, cotton paper, denim, travertine, and more).
+- **41 procedural 3D mockups**: 9 devices, 12 print & editorial pieces, 11 packaging objects, 4 apparel items, and 5 stage sets. Built in centimeter-scale Three.js geometry with zero external GLB or HDR file dependencies, backed by 18 PBR material presets (titanium, brushed metal, frosted glass, raw clay, cotton paper, denim, travertine, and more).
 - **Gallery-grade studio lighting**: 8 procedural Lightformer environments (Softbox Studio, Dark Rim, Museum Skylight, Golden Hour, Cyber Neon, Concrete Loft, Clay White, Sunset Dune), environment intensity and rotation, solid / gradient / image / transparent backdrops, 4 floor modes (none, shadow, reflective, clay), full-frame-equivalent focal length with depth of field (aperture and focus distance), plus Bloom, chromatic aberration, exposure, contrast, and saturation post-processing.
 - **Precision texture placement**: drag images and videos straight into the window and bind them to a model's media slots. Per-slot `cover` / `contain` / `stretch` fitting, UV offset, zoom, rotation, corner radius, and opacity, with Vitrine-branded placeholder textures on empty slots.
 - **Editorial 2D text layers**: drag and double-click to typeset directly on the canvas, with font weight, tracking, line height, alignment, stroke, and backdrop controls. Exports share the exact vertical anchor math used by the DOM preview, so what you see is what renders.
@@ -31,9 +31,9 @@ A *vitrine* is the glass display case of a gallery or concept store. Vitrine pla
 - **Aspect-locked & batch export**: lock the canvas and text layers into `auto`, `16:9`, `9:16`, `1:1`, `4:5`, `3:4`, `21:9`, or `4:3` frames so exports never stretch. Long edge up to 4096 px (dimensions rounded to even pixels). Stills in PNG / JPEG / WebP, video in MP4 / WebM / GIF, plus one-click batch export of 5 common social sizes.
 - **Open project format & headless CLI**: projects save as `.vitrine.json` (legacy `.artfan.json` files still open). `cli/vitrine-render.mjs` drives a hidden Electron window through the exact same `src/export` pipeline for batch output.
 
-## 37 Mockup Models
+## 41 Mockup Models
 
-Model IDs, `name` (English), `nameZh` (Chinese UI label), and slot counts below are verified directly against `src/three/registry.ts` and the category barrel files (`devices/index.ts`, `print/index.ts`, `packaging/index.ts`, `apparel/index.ts`). **Slots** are texture slots that accept an image or video. **Key controls** are drawn from each model's real `params` specification.
+Model IDs, `name` (English), `nameZh` (Chinese UI label), and slot counts below are verified directly against `src/three/registry.ts` and the category barrel files (`devices/index.ts`, `print/index.ts`, `packaging/index.ts`, `apparel/index.ts`, `collections/index.ts`). **Slots** are texture slots that accept an image or video. **Key controls** are drawn from each model's real `params` specification.
 
 ### Devices (9)
 
@@ -49,7 +49,7 @@ Model IDs, `name` (English), `nameZh` (Chinese UI label), and slot counts below 
 | `device-glass-card` | Glass Card | 悬浮毛玻璃卡片 | 1 | Glass tint and frost level, 3:4 / 1:1 / 9:16 / 16:9 card ratios, stack count and thickness |
 | `device-floating-screens` | Floating UI Stage | 悬浮手机与 UI 卡片 | 5 | Phone screen + 4 floating cards, spread distance, card count, float phase |
 
-### Print & Editorial (10)
+### Print & Editorial (12)
 
 | Model ID | Name (`name`) | Chinese UI (`nameZh`) | Slots | Key controls |
 | --- | --- | --- | :---: | --- |
@@ -63,8 +63,10 @@ Model IDs, `name` (English), `nameZh` (Chinese UI label), and slot counts below 
 | `print-billboard-street` | Street Poster Wall | 街头海报墙 | 4 | 4 poster slots, single / diptych / 4-grid layouts, overlap amount, lightbox backlight, wall texture |
 | `print-gallery-frame` | Gallery Picture Frame | 画廊装裱画框 | 1 | Oak / walnut / matte black / brushed aluminum frame, moulding and mat width, lean angle |
 | `print-hanging-banner` | Hanging Exhibition Banner | 悬挂展览吊旗 | 1 | 3 aspect presets, fabric sway, hanging bar finish |
+| `print-lightbox` | Slim LED Lightbox | 超薄 LED 灯箱 | 1 | Frame finish (matte black/silver/champagne/white), moulding width, backlight level, panel tilt, anti-glare cover |
+| `print-poster-triptych` | Gallery Poster Triptych | 三联装裱海报 | 3 | Independent left/center/right artwork, frame finish & width, mat border & color, panel spacing, fan angle, paper curl |
 
-### Packaging & Objects (9)
+### Packaging & Objects (11)
 
 | Model ID | Name (`name`) | Chinese UI (`nameZh`) | Slots | Key controls |
 | --- | --- | --- | :---: | --- |
@@ -77,6 +79,8 @@ Model IDs, `name` (English), `nameZh` (Chinese UI label), and slot counts below 
 | `pack-mailer-box` | Corrugated Mailer Box | 飞机盒快递瓦楞盒 | 3 | Lid / tuck-flap / side print slots, S / M / L box sizes, opening angle, kraft/white/black stock |
 | `pack-pouch-bag` | Stand-up Coffee Pouch | 自立咖啡豆袋 | 2 | Front and back artwork, kraft / matte film / foil / clear material, fill volume, degassing valve |
 | `pack-candle-jar` | Scented Candle Jar | 香薰蜡烛杯 | 1 | Jar label, amber/frosted glass or clay body, wax color, wood / walnut / black iron lid |
+| `pack-coffee-pouch` | Flat-Bottom Coffee Pouch 500g | 八边封自立咖啡袋 | 2 | Front & back artwork, matte/satin/kraft stock, pouch color & puffiness, print finish, tin-tie seal & degassing valve |
+| `pack-paper-cup` | Takeaway Paper Coffee Cup 16oz | 外带咖啡纸杯 | 2 | Wrap & sleeve slots, paper texture and tint, lid style & color, insulating sleeve toggle and tint |
 
 ### Apparel & Accessories (4)
 
@@ -125,7 +129,7 @@ Artifacts follow `package.json`'s `artifactName` pattern `${productName}-${versi
 >      Launch the app normally afterwards.
 > - **Windows (unsigned binary)**: Builds are not signed with an OV/EV code-signing certificate. If Microsoft SmartScreen shows the blue **"Windows protected your PC"** screen on first launch, click **"More info" → "Run anyway"** (on a Chinese Windows installation: 「**更多信息 → 仍要运行**」).
 
-**Verification status (stated honestly)**: All 37 models were verified by rendering each one individually in the macOS Electron app during development. Windows packages build successfully, but **have not yet been tested on a physical Windows machine**. MP4 / WebM / GIF video encoding depends on WebCodecs encoder support in the host environment; the app probes format support at runtime and surfaces unavailable options in the export dialog.
+**Verification status (stated honestly)**: All 41 models were verified by rendering each one individually in the macOS Electron app during development. Windows packages build successfully, but **have not yet been tested on a physical Windows machine**. MP4 / WebM / GIF video encoding depends on WebCodecs encoder support in the host environment; the app probes format support at runtime and surfaces unavailable options in the export dialog.
 
 ## Quick Start
 
@@ -251,10 +255,11 @@ npm run dev        # Starts Vite (http://127.0.0.1:5179) and Electron together
 │   ├── types/scene.ts        # Core scene, media slots, timeline, export & VitrineBridge type contracts
 │   ├── store/                # Zustand store, undo/redo history, .vitrine.json project I/O
 │   ├── three/
-│   │   ├── registry.ts       # Aggregates ALL_MODELS (37 models in 5 categories) and labels
+│   │   ├── registry.ts       # Aggregates ALL_MODELS (41 models in 5 categories) and labels
 │   │   ├── devices/          # Device mockups (9)
 │   │   ├── print/            # Print & editorial mockups (10)
 │   │   ├── packaging/        # Packaging & object mockups (9)
+│   │   ├── collections/      # Extended display mockups (4: lightbox / triptych / coffee pouch / paper cup)
 │   │   ├── apparel/          # Apparel (4) and stage set (5) models
 │   │   ├── materials/        # 18 PBR material presets, procedural textures, color swatches
 │   │   ├── media/            # Media ingestion, texture cache, placement fitting (cover/contain/stretch)

@@ -4,14 +4,12 @@
  * - 容器 pointer-events: none，仅文字本身可交互，不遮挡 3D 轨道控制
  * - 拖拽修改归一化坐标 x/y；双击进入内联编辑；选中显示酸柠细描边
  * - 导出（exporting = true）时整体不渲染：导出管线自行在离屏画布合成文字
- * - 构图辅助线为纯 DOM 参考线（pointer-events: none），不进离屏导出，随 exporting / hudHidden 隐藏
+ * - 构图辅助线为纯 DOM 参考线（pointer-events: none），不进离屏导出，随 exporting / hudHidden 隐藏；开关在顶栏折叠菜单
  * - 常驻挂载的 window paste 监听：剪贴板图片/视频入库并贴到 activeSlot 或选中样机目标槽位
  */
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type React from 'react';
-import { Crosshair, Grid3x3, RectangleVertical } from 'lucide-react';
 import type { MediaAsset, TextLayer } from '@/types/scene';
 import { useSceneStore } from '@/store/sceneStore';
 import { ingestFile, isSupportedMediaFile } from '@/three/media';
@@ -23,11 +21,13 @@ import { placeAssetsIntoTarget } from './DropOverlay';
 const REF_HEIGHT = 1080;
 const GUIDE_STORAGE_KEY = 'vitrine:composition-guides';
 
-interface GuideFlags {
+export interface GuideFlags {
   thirds: boolean;
   center: boolean;
   safe916: boolean;
 }
+
+export type GuideKey = keyof GuideFlags;
 
 const DEFAULT_GUIDES: GuideFlags = { thirds: false, center: false, safe916: false };
 
@@ -52,6 +52,55 @@ function saveGuideFlags(flags: GuideFlags): void {
   } catch {
     // localStorage 不可用时仅保留当前会话状态
   }
+}
+
+let guideFlagsSnapshot: GuideFlags | null = null;
+const guideFlagListeners = new Set<() => void>();
+
+function readGuideFlags(): GuideFlags {
+  if (!guideFlagsSnapshot) guideFlagsSnapshot = loadGuideFlags();
+  return guideFlagsSnapshot;
+}
+
+function subscribeGuideFlags(listener: () => void): () => void {
+  guideFlagListeners.add(listener);
+  return () => {
+    guideFlagListeners.delete(listener);
+  };
+}
+
+function commitGuideFlags(next: GuideFlags): void {
+  guideFlagsSnapshot = next;
+  saveGuideFlags(next);
+  const anyOn = next.thirds || next.center || next.safe916;
+  useSceneStore.getState().setUI({ showGuides: anyOn });
+  for (const listener of guideFlagListeners) listener();
+}
+
+function toggleGuideFlag(key: GuideKey): void {
+  const prev = readGuideFlags();
+  commitGuideFlags({ ...prev, [key]: !prev[key] });
+}
+
+function clearAllGuideFlags(): void {
+  commitGuideFlags({ thirds: false, center: false, safe916: false });
+}
+
+/** 顶栏折叠菜单与画布叠加层共享的辅助线开关（保留 localStorage 记忆与 store.showGuides 同步） */
+export function useCompositionGuides(): {
+  flags: GuideFlags;
+  storeShowGuides: boolean;
+  toggleGuide: (key: GuideKey) => void;
+  clearGuides: () => void;
+} {
+  const flags = useSyncExternalStore(subscribeGuideFlags, readGuideFlags, readGuideFlags);
+  const storeShowGuides = useSceneStore((s) => s.showGuides);
+  return {
+    flags,
+    storeShowGuides,
+    toggleGuide: toggleGuideFlag,
+    clearGuides: clearAllGuideFlags,
+  };
 }
 
 function anchorTranslate(align: TextLayer['align']): string {
@@ -259,8 +308,7 @@ export function TextOverlayLayer(): React.JSX.Element | null {
   const containerRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<{ w: number; h: number }>({ w: 1280, h: 720 });
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [guides, setGuides] = useState<GuideFlags>(loadGuideFlags);
-  const storeShowGuides = useSceneStore((s) => s.showGuides);
+  const { flags: guides, storeShowGuides } = useCompositionGuides();
   const dragRef = useRef<{
     id: string;
     startX: number;
@@ -309,35 +357,29 @@ export function TextOverlayLayer(): React.JSX.Element | null {
     return () => window.removeEventListener('paste', onPaste);
   }, []);
 
-  // 与 sceneStore.showGuides 双向同步（供顶栏/场景面板或快捷键开关），本地记忆具体三类开关
+  // 挂载时把本地记忆的辅助线开关同步到 store.showGuides；外部开启 showGuides 但未选线型时兜底三分法
   useEffect(() => {
-    const anyOn = guides.thirds || guides.center || guides.safe916;
-    if (anyOn && !storeShowGuides) {
-      useSceneStore.getState().setUI({ showGuides: true });
+    const current = readGuideFlags();
+    if (current.thirds || current.center || current.safe916) {
+      if (!useSceneStore.getState().showGuides) {
+        useSceneStore.getState().setUI({ showGuides: true });
+      }
     }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
-    if (storeShowGuides && !guides.thirds && !guides.center && !guides.safe916) {
-      setGuides((prev) => ({ ...prev, thirds: true }));
+    if (!storeShowGuides) return;
+    const current = readGuideFlags();
+    if (!current.thirds && !current.center && !current.safe916) {
+      toggleGuideFlag('thirds');
     }
-  }, [storeShowGuides, guides.thirds, guides.center, guides.safe916]);
+  }, [storeShowGuides]);
 
   // 导出时不渲染 DOM 文字层与构图辅助线（导出管线自行合成）
   if (exporting) return null;
 
   const scale = box.h > 0 ? box.h / REF_HEIGHT : 1;
   const showGuidesLayer = storeShowGuides && (guides.thirds || guides.center || guides.safe916);
-
-  const toggleGuide = (key: keyof GuideFlags): void => {
-    setGuides((prev) => {
-      const next = { ...prev, [key]: !prev[key] };
-      saveGuideFlags(next);
-      const anyOn = next.thirds || next.center || next.safe916;
-      useSceneStore.getState().setUI({ showGuides: anyOn });
-      return next;
-    });
-  };
 
   // 9:16 画框（在当前画幅内取最大内接 9:16 矩形）与社媒 UI 避让安全区
   const safeRatio = 9 / 16;
@@ -573,49 +615,6 @@ export function TextOverlayLayer(): React.JSX.Element | null {
           )}
         </div>
       )}
-
-      {!hudHidden &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            role="group"
-            aria-label="构图辅助线"
-            className="af-pill-group af-guides-toolbar"
-          >
-            <button
-              type="button"
-              className={storeShowGuides && guides.thirds ? 'af-pill af-pill--active af-guides-pill' : 'af-pill af-guides-pill'}
-              aria-pressed={storeShowGuides && guides.thirds}
-              title="三分法九宫格参考线（不进导出图）"
-              onClick={() => toggleGuide('thirds')}
-            >
-              <Grid3x3 size={12} />
-              三分法
-            </button>
-            <button
-              type="button"
-              className={storeShowGuides && guides.center ? 'af-pill af-pill--active af-guides-pill' : 'af-pill af-guides-pill'}
-              aria-pressed={storeShowGuides && guides.center}
-              aria-label="中心十字"
-              title="中心十字参考线（不进导出图）"
-              onClick={() => toggleGuide('center')}
-            >
-              <Crosshair size={12} />
-              中心
-            </button>
-            <button
-              type="button"
-              className={storeShowGuides && guides.safe916 ? 'af-pill af-pill--active af-guides-pill' : 'af-pill af-guides-pill'}
-              aria-pressed={storeShowGuides && guides.safe916}
-              title="9:16 竖屏画框与社媒安全区参考线（不进导出图）"
-              onClick={() => toggleGuide('safe916')}
-            >
-              <RectangleVertical size={12} />
-              9:16
-            </button>
-          </div>,
-          document.body,
-        )}
     </div>
   );
 }

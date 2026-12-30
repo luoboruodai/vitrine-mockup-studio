@@ -20,6 +20,7 @@ const TRACKED_KEYS = [
   'backdrop',
   'stage',
   'camera',
+  'autoFrame',
   'post',
   'aspect',
   'timeline',
@@ -99,9 +100,13 @@ function applySnapshot(snap: Snapshot): void {
         s.selectedTextId = null;
       }
       // 选中项收敛后同步清理失配的粘贴目标槽位，避免 activeSlot 指向已非选中的对象
-      if (s.activeSlot && s.activeSlot.objectId !== s.selectedObjectId) {
+      const active = s.activeSlot;
+      if (active && (active.objectId !== s.selectedObjectId ||
+          !s.objects.find(o => o.id === active.objectId)?.media[active.slotId])) {
         s.activeSlot = null;
       }
+      s.timeline.playing = false;
+      s.playhead = Math.min(s.playhead, s.timeline.duration);
     });
     baseline = pick(useSceneStore.getState());
   } finally {

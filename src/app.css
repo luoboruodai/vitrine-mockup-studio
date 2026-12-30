@@ -27,7 +27,28 @@ body,
   container-type: size;
 }
 
-/* 画幅框：按 --stage-ratio 在视口内居中留边，使画布像素比例与导出画幅严格一致 */
+/* 编辑时将整张画幅留在可操作区域内。展示模式和 CLI 使用整个视口。 */
+.af-shell__canvas[data-editing='true'] {
+  top: calc(var(--af-hud-top-h) + 2 * var(--af-hud-gap));
+  bottom: calc(var(--af-hud-bottom-h) + 2 * var(--af-hud-gap) + var(--timeline-reserve, 0px) + 8px);
+  left: var(--af-hud-gap);
+  right: var(--af-hud-gap);
+}
+
+@media (min-width: 1024px) {
+  .af-shell__canvas[data-editing='true'][data-left='true'] {
+    left: calc(var(--af-sidebar-w) + 2 * var(--af-hud-gap));
+  }
+  .af-shell__canvas[data-editing='true'][data-right='true'] {
+    right: calc(var(--af-inspector-w) + 2 * var(--af-hud-gap));
+  }
+}
+
+.af-shell__canvas[data-editing='true'] .af-shell__stage {
+  outline: 1px solid var(--af-line);
+}
+
+/* 按实际工作区尺寸等比适配，避免操作面板压住画幅。 */
 .af-shell__stage {
   position: relative;
   width: 100%;

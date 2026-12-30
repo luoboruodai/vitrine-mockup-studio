@@ -2,7 +2,7 @@
  * S11 `ui-panels` — 右侧属性检查器：对象 | 场景 | 文字
  */
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type React from 'react';
 import { Box, Sun, Type } from 'lucide-react';
 import { useSceneStore } from '@/store/sceneStore';
@@ -43,8 +43,14 @@ export function RightInspector(): React.JSX.Element {
 
   const visible = open && !hudHidden;
   const asideRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const wasVisibleRef = useRef(visible);
   const enterDirection = useTabEnterDirection(tab);
+
+  // 切页后回到面板顶部，避免沿用上一页的滚动位置导致标题与参数被推到视口外
+  useLayoutEffect(() => {
+    if (panelRef.current) panelRef.current.scrollTop = 0;
+  }, [tab]);
 
   useEffect(() => {
     if (wasVisibleRef.current && !visible) {
@@ -93,9 +99,11 @@ export function RightInspector(): React.JSX.Element {
       </div>
 
       <div
+        ref={panelRef}
         className="af-panel-tabs__panel af-scroll af-right-inspector-tabpanel"
         role="tabpanel"
         id={PANEL_ID}
+        data-tab={tab}
         aria-label={`${TAB_OPTIONS.find((opt) => opt.value === tab)?.label ?? ''}面板`}
       >
         <div

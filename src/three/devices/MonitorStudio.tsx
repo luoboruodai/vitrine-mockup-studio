@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { ModelDefinition, ModelRenderProps } from '@/types/scene';
 import {
+  SCREEN_LAYER_GAP,
   ScreenPlane,
   colorParam,
   createPillGeometry,
@@ -28,6 +29,10 @@ const SCREEN_H = (SCREEN_W * 9) / 16; // 33.598 cm，精确 16:9
 const PANEL_W = 62.0;
 const PANEL_H = 35.8;
 const PANEL_D = 1.8;
+
+const GLASS_D = 0.05;
+const GLASS_FRONT_Z = PANEL_D / 2 + 0.015;
+const SCREEN_Z = GLASS_FRONT_Z + SCREEN_LAYER_GAP;
 
 const BASE_W = 22.0;
 const BASE_D = 18.0;
@@ -118,7 +123,7 @@ function MonitorStudioComponent({ params, slots }: ModelRenderProps): React.JSX.
     [],
   );
   const frontGlassGeom = useDisposable(
-    () => createSlabGeometry(PANEL_W - 0.24, PANEL_H - 0.24, 0.05, 0.98, 0.01, 20, 1),
+    () => createSlabGeometry(PANEL_W - 0.24, PANEL_H - 0.24, GLASS_D, 0.98, 0.01, 20, 1),
     [],
   );
   const baseGeom = useDisposable(
@@ -186,7 +191,7 @@ function MonitorStudioComponent({ params, slots }: ModelRenderProps): React.JSX.
           <mesh
             geometry={frontGlassGeom}
             material={bezelMat}
-            position={[0, 0, PANEL_D / 2 - 0.01]}
+            position={[0, 0, GLASS_FRONT_Z - GLASS_D / 2]}
             receiveShadow
           />
 
@@ -196,18 +201,19 @@ function MonitorStudioComponent({ params, slots }: ModelRenderProps): React.JSX.
             height={SCREEN_H}
             radius={0.45}
             texture={screenTex}
+            slot={slots.screen}
             brightness={screenBrightness}
             roughness={screenRough}
-            position={[0, 0, PANEL_D / 2 + 0.022]}
+            position={[0, 0, SCREEN_Z]}
             curveSegments={12}
           />
 
-          {/* 顶边居中摄像头 */}
+          {/* 顶边居中摄像头（位于屏幕上方边框区，贴合玻璃正面） */}
           <mesh
             geometry={detailGeoms[2]}
             material={darkMat}
             rotation={[Math.PI / 2, 0, 0]}
-            position={[0, PANEL_H / 2 - 0.54, PANEL_D / 2 + 0.022]}
+            position={[0, PANEL_H / 2 - 0.54, GLASS_FRONT_Z + 0.009]}
           />
 
           {/* 背部支架连接座 */}

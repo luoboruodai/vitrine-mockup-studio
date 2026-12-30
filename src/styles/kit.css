@@ -104,8 +104,8 @@
 }
 
 .af-pill:focus-visible {
-  outline: 2px solid var(--af-accent);
-  outline-offset: 2px;
+  outline: 1px solid var(--af-accent-line);
+  outline-offset: -2px;
 }
 
 .af-pill:disabled {
@@ -152,8 +152,8 @@
 }
 
 .af-btn:focus-visible {
-  outline: 2px solid var(--af-accent);
-  outline-offset: 2px;
+  outline: 1px solid var(--af-accent-line);
+  outline-offset: -2px;
 }
 
 .af-btn:disabled {
@@ -181,6 +181,20 @@
   top: 50%;
   left: 50%;
   margin: -7px 0 0 -7px;
+}
+
+/* 表单内等宽动作行：同级动作平分宽度，避免长文案撑破窄面板 */
+.af-btn-group-row {
+  display: flex;
+  align-items: center;
+  gap: var(--af-space-1);
+  min-width: 0;
+}
+
+.af-btn-group-row > .af-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 6px;
 }
 
 .af-btn--sm {
@@ -300,8 +314,8 @@
 }
 
 .af-icon-btn:focus-visible {
-  outline: 2px solid var(--af-accent);
-  outline-offset: 2px;
+  outline: 1px solid var(--af-accent-line);
+  outline-offset: -2px;
 }
 
 .af-icon-btn:disabled {
@@ -429,14 +443,21 @@
   gap: var(--af-space-2);
   min-height: 34px;
   padding: 0 0 0 var(--af-space-3);
+  border-radius: var(--af-radius-md);
   background: transparent;
   color: inherit;
   text-align: left;
 }
 
+/* 焦点落在整行圆角容器上：1px 内嵌细环，不用厚重直角酸柠外框 */
 .af-section__trigger:focus-visible {
-  outline: 2px solid var(--af-accent);
-  outline-offset: -2px;
+  outline: none;
+}
+
+.af-section > .af-section__head:has(> .af-section__trigger:focus-visible) {
+  border-radius: var(--af-radius-md);
+  background: var(--af-fill-hover);
+  box-shadow: inset 0 0 0 1px var(--af-accent-line);
 }
 
 .af-section__trigger:disabled {
@@ -576,6 +597,11 @@
     color var(--af-dur-micro) var(--af-ease-out);
 }
 
+.af-slider__value:focus-visible {
+  outline: 1px solid var(--af-accent-line);
+  outline-offset: -2px;
+}
+
 .af-slider__value:hover:not(:disabled) {
   background: var(--af-fill-hover);
   border-color: var(--af-line);
@@ -592,13 +618,16 @@
 }
 
 .af-slider__input:focus-visible {
-  outline: 2px solid var(--af-accent);
-  outline-offset: -2px;
+  outline: none;
+  border-color: var(--af-accent-line);
 }
 
+/* 轨道两侧留 10px 内边距：0%/100% 端点的拇指与焦点环完整落在内容盒内，
+ * 不被 .af-section__inner 的 overflow:hidden 裁掉半颗；指针换算基于轨道 rect，天然对齐 */
 .af-slider__track {
   position: relative;
   height: 18px;
+  margin: 0 10px;
   display: flex;
   align-items: center;
   cursor: pointer;
@@ -610,8 +639,8 @@
 .af-slider__track::before {
   content: '';
   position: absolute;
-  left: 0;
-  right: 0;
+  left: -8px;
+  right: -8px;
   top: -3px;
   bottom: -3px;
 }
@@ -657,8 +686,11 @@
 }
 
 .af-slider__track:focus-visible {
-  outline: 2px solid var(--af-accent);
-  outline-offset: 4px;
+  outline: none;
+}
+
+.af-slider__track:focus-visible .af-slider__thumb {
+  box-shadow: 0 0 0 2px var(--af-accent-line);
 }
 
 .af-slider[data-disabled='true'] {
@@ -701,8 +733,12 @@
 
 .af-swatch:focus-visible,
 .af-swatch:has(.af-colorfield__picker:focus-visible) {
-  outline: 2px solid var(--af-accent);
+  outline: 1px solid var(--af-accent-line);
   outline-offset: 2px;
+}
+
+.af-colorfield__presets .af-swatch:focus-visible {
+  outline-offset: -2px;
 }
 
 .af-swatch:active:not(:disabled) {
@@ -731,11 +767,28 @@
   gap: var(--af-space-2);
 }
 
+.af-colorfield__row {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--af-space-2);
+}
+
+.af-colorfield__label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .af-colorfield__controls {
   display: flex;
   align-items: center;
-  gap: var(--af-space-2);
+  gap: var(--af-space-1);
   flex: 0 0 auto;
+  min-width: 0;
+}
+
+.af-colorfield__controls .af-icon-btn {
+  width: 24px;
+  height: 24px;
 }
 
 .af-colorfield__picker {
@@ -752,10 +805,12 @@
   cursor: not-allowed;
 }
 
-.af-colorfield__hex {
-  width: 82px;
+/* 提高优先级压过下方 .af-input 的 width:100%：HEX 框固定窄宽，不再挤压标签 */
+.af-colorfield .af-colorfield__hex {
+  flex: 0 0 76px;
+  width: 76px;
   height: 24px;
-  padding: 0 8px;
+  padding: 0 7px;
   font-family: var(--af-font-mono);
   font-size: var(--af-text-xs);
   font-variant-numeric: tabular-nums;
@@ -810,8 +865,8 @@
 }
 
 .af-toggle:focus-visible {
-  outline: 2px solid var(--af-accent);
-  outline-offset: 2px;
+  outline: 1px solid var(--af-accent-line);
+  outline-offset: -1px;
 }
 
 .af-toggle[aria-checked='true'],
@@ -896,7 +951,13 @@
 }
 
 .af-segmented > button:focus-visible {
-  outline: 2px solid var(--af-accent);
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--af-accent-line);
+}
+
+/* 面板分组内的可选卡片（环境/背景缩略图）：压过 panels.css 后加载的 2px 实色外框 */
+.af-section .af-card:focus-visible {
+  outline: 1px solid var(--af-accent-line);
   outline-offset: -2px;
 }
 
@@ -958,8 +1019,7 @@
 }
 
 .af-select:focus-visible {
-  outline: 2px solid var(--af-accent);
-  outline-offset: -2px;
+  outline: none;
   border-color: var(--af-accent-line);
 }
 
@@ -1034,8 +1094,8 @@ textarea.af-input {
 }
 
 .af-input:focus-visible {
-  outline: 2px solid var(--af-accent);
-  outline-offset: -2px;
+  outline: none;
+  border-color: var(--af-accent-line);
 }
 
 .af-input:disabled {
@@ -1094,7 +1154,7 @@ textarea.af-input {
 }
 
 .af-numberfield__box:focus-within {
-  border-color: var(--af-line-strong);
+  border-color: var(--af-accent-line);
 }
 
 .af-numberfield__scrub {
@@ -1137,8 +1197,7 @@ textarea.af-input {
 }
 
 .af-numberfield__input:focus-visible {
-  outline: 2px solid var(--af-accent);
-  outline-offset: -2px;
+  outline: none;
 }
 
 .af-numberfield__unit {
@@ -1176,6 +1235,7 @@ textarea.af-input {
 
 .af-numberfield--compact .af-numberfield__box {
   width: 100%;
+  min-width: 0;
   padding: 0 6px;
 }
 
@@ -1525,6 +1585,20 @@ textarea.af-input {
 
 .af-param-controls--flat {
   gap: var(--af-space-2);
+}
+
+/* 系统强制高对比度：box-shadow 不绘制时回退原生 Highlight 焦点框 */
+@media (forced-colors: active) {
+  .af-section__trigger:focus-visible,
+  .af-slider__track:focus-visible,
+  .af-segmented > button:focus-visible,
+  .af-select:focus-visible,
+  .af-input:focus-visible,
+  .af-slider__input:focus-visible,
+  .af-numberfield__input:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 
 /* ── 连续曲率圆角渐进增强（kubai 004 §2；胶囊与圆保持 round）── */

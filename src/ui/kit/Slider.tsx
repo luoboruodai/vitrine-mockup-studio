@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { clsx } from 'clsx';
 import { clamp, formatNumeric, snapToStep, stepMultiplier } from './utils';
+import { Tooltip } from './Tooltip';
 
 export interface SliderProps {
   label: string;
@@ -20,8 +21,14 @@ export interface SliderProps {
   unit?: string;
   onChange: (v: number) => void;
   format?: (v: number) => string;
+  /** 精确输入时的显示倍率（如 0..1 以 % 展示时传 100），默认 1 按原始值输入 */
+  editScale?: number;
   disabled?: boolean;
   className?: string;
+}
+
+function isLabelTruncated(el: HTMLElement): boolean {
+  return el.scrollWidth > el.clientWidth + 1;
 }
 
 export function Slider({
@@ -33,6 +40,7 @@ export function Slider({
   unit,
   onChange,
   format,
+  editScale = 1,
   disabled = false,
   className,
 }: SliderProps): JSX.Element {
@@ -40,12 +48,15 @@ export function Slider({
   const trackRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const draggingRef = useRef(false);
+  const editingRef = useRef(false);
+  const restoreFocusRef = useRef(false);
 
   const [dragging, setDragging] = useState(false);
   const [scrubValue, setScrubValue] = useState<number | null>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
 
+  // scrubValue 仅在指针拖拽期间覆盖显示；键盘/滚轮/外部重置直接跟随 store value，避免读数卡死
   const current = scrubValue ?? clamp(value, min, max);
   const span = max - min;
   const ratio = span > 0 ? clamp((current - min) / span, 0, 1) : 0;
@@ -63,7 +74,7 @@ export function Slider({
     (raw: number): void => {
       if (disabled || !Number.isFinite(raw)) return;
       const next = snapToStep(raw, min, max, step);
-      setScrubValue(next);
+      if (draggingRef.current) setScrubValue(next);
       if (next !== value) onChange(next);
     },
     [disabled, min, max, step, value, onChange],
@@ -84,8 +95,12 @@ export function Slider({
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>): void => {
     if (disabled || e.button !== 0) return;
     e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    e.currentTarget.focus();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // 合成事件或指针已释放时忽略捕获异常
+    }
+    e.currentTarget.focus({ preventScroll: true });
     draggingRef.current = true;
     setDragging(true);
     commit(valueFromClientX(e.clientX));
@@ -98,13 +113,29 @@ export function Slider({
 
   const endDrag = (e: ReactPointerEvent<HTMLDivElement>): void => {
     if (!draggingRef.current) return;
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    }
     draggingRef.current = false;
     setDragging(false);
     setScrubValue(null);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // 捕获已释放时无需重复释放
+      }
+    }
   };
+
+  const onPointerUp = (e: ReactPointerEvent<HTMLDivElement>): void => {
+    if (draggingRef.current && !disabled) commit(valueFromClientX(e.clientX));
+    endDrag(e);
+  };
+
+  useEffect(() => {
+    if (!disabled) return;
+    draggingRef.current = false;
+    setDragging(false);
+    setScrubValue(null);
+  }, [disabled]);
 
   /* 滚轮微调：仅在已聚焦或正在拖拽时响应，其余放行面板滚动（避免滚轮误改参数） */
   useEffect(() => {
@@ -125,27 +156,42 @@ export function Slider({
     return () => el.removeEventListener('wheel', onWheel);
   }, [disabled, max, min, onChange, step, value]);
 
+  const scale = Number.isFinite(editScale) && editScale > 0 ? editScale : 1;
+
   const startEdit = useCallback((): void => {
     if (disabled) return;
-    setDraft(formatNumeric(current, step));
+    setDraft(formatNumeric(clamp(value, min, max) * scale, step * scale));
+    editingRef.current = true;
     setEditing(true);
-  }, [current, disabled, step]);
+  }, [disabled, max, min, scale, step, value]);
 
   useEffect(() => {
-    if (!editing) return;
-    const el = inputRef.current;
-    if (el) {
-      el.focus();
-      el.select();
+    if (editing) {
+      const el = inputRef.current;
+      if (el) {
+        el.focus({ preventScroll: true });
+        el.select();
+      }
+      return;
+    }
+    if (restoreFocusRef.current) {
+      restoreFocusRef.current = false;
+      trackRef.current?.focus({ preventScroll: true });
     }
   }, [editing]);
 
-  const commitEdit = (): void => {
-    const parsed = Number.parseFloat(draft.replace(/,/g, '').trim());
-    if (Number.isFinite(parsed)) {
-      const next = snapToStep(parsed, min, max, step);
-      if (next !== value) onChange(next);
+  const finishEdit = (commitValue: boolean, restoreFocus: boolean): void => {
+    if (!editingRef.current) return;
+    editingRef.current = false;
+    if (commitValue) {
+      const parsed = Number.parseFloat(draft.replace(/,/g, '').trim());
+      if (Number.isFinite(parsed)) {
+        const next = snapToStep(parsed / scale, min, max, step);
+        if (next !== value) onChange(next);
+      }
     }
+    // 仅键盘确认/取消/Tab 时收回轨道焦点；鼠标点别处 blur 时尊重目标焦点，不抢回
+    restoreFocusRef.current = restoreFocus;
     setEditing(false);
   };
 
@@ -194,9 +240,11 @@ export function Slider({
       data-disabled={disabled ? 'true' : 'false'}
     >
       <div className="af-row af-slider__head">
-        <span className="af-label" id={labelId} onDoubleClick={startEdit}>
-          {label}
-        </span>
+        <Tooltip content={label} isTruncated={isLabelTruncated}>
+          <span className="af-label" id={labelId} onDoubleClick={startEdit}>
+            {label}
+          </span>
+        </Tooltip>
         {editing ? (
           <input
             ref={inputRef}
@@ -205,23 +253,30 @@ export function Slider({
             inputMode="decimal"
             aria-label={`${label} 精确数值`}
             value={draft}
+            placeholder={unit ?? undefined}
             onChange={(e) => setDraft(e.target.value)}
-            onBlur={commitEdit}
+            onBlur={() => finishEdit(true, false)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
-                commitEdit();
+                finishEdit(true, true);
               } else if (e.key === 'Escape') {
                 e.preventDefault();
-                setEditing(false);
+                e.stopPropagation();
+                finishEdit(false, true);
+              } else if (e.key === 'Tab') {
+                // 输入框随提交卸载，显式接管 Tab 焦点避免浏览器回落到 body
+                e.preventDefault();
+                finishEdit(true, true);
               }
             }}
           />
         ) : (
           <button
             type="button"
+            tabIndex={-1}
             className="af-slider__value"
-            title="点击输入精确数值"
+            title={disabled ? undefined : '点击输入精确数值'}
             aria-label={`${label}：${display(current)}，点击输入精确数值`}
             disabled={disabled}
             onClick={startEdit}
@@ -235,6 +290,7 @@ export function Slider({
         className="af-slider__track"
         role="slider"
         tabIndex={disabled ? -1 : 0}
+        title={disabled ? undefined : '拖拽调整；方向键微调，Enter 输入精确值'}
         aria-labelledby={labelId}
         aria-valuemin={min}
         aria-valuemax={max}
@@ -243,8 +299,9 @@ export function Slider({
         aria-disabled={disabled || undefined}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
-        onPointerUp={endDrag}
+        onPointerUp={onPointerUp}
         onPointerCancel={endDrag}
+        onLostPointerCapture={endDrag}
         onKeyDown={onTrackKeyDown}
         onDoubleClick={startEdit}
       >

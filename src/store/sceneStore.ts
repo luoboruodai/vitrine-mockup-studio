@@ -29,6 +29,8 @@ import type {
   Transform,
   Vec3,
 } from '@/types/scene';
+import { parseAspectRatio } from '@/export/sizing';
+import { frameForModel, frameForGroup } from '@/three/stage/framing';
 import { defaultParamsFor, getModel } from '@/three/registry';
 
 export type SidebarTab = 'mockups' | 'presets' | 'layers' | 'assets';
@@ -106,8 +108,8 @@ const DEFAULT_CAMERA: CameraState = {
 };
 
 const DEFAULT_ENV: EnvironmentState = {
-  preset: 'studio-dark',
-  intensity: 1,
+  preset: 'studio-soft',
+  intensity: 1.15,
   rotation: 0,
   showAsBackground: false,
   backgroundBlur: 0.35,
@@ -116,32 +118,32 @@ const DEFAULT_ENV: EnvironmentState = {
 
 const DEFAULT_BACKDROP: BackdropState = {
   mode: 'gradient',
-  color: '#101014',
+  color: '#c9c5bd',
   gradientType: 'linear',
-  gradientAngle: 180,
+  gradientAngle: 145,
   gradientStops: [
-    { id: 'gs_0', color: '#1c1e26', position: 0 },
-    { id: 'gs_1', color: '#08080a', position: 1 },
+    { id: 'gs_0', color: '#e4e1da', position: 0 },
+    { id: 'gs_1', color: '#969491', position: 1 },
   ],
   imageAssetId: null,
   blur: 0,
   opacity: 1,
-  vignette: 0.28,
-  grain: 0.06,
+  vignette: 0.14,
+  grain: 0.008,
 };
 
 const DEFAULT_STAGE: StageState = {
   floor: 'shadow',
   floorY: 0,
-  shadowOpacity: 0.55,
-  shadowBlur: 2.6,
+  shadowOpacity: 0.45,
+  shadowBlur: 2.4,
   reflectionStrength: 0.35,
   reflectionRoughness: 0.35,
   floorColor: '#141418',
 };
 
 const DEFAULT_POST: PostState = {
-  bloom: 0.22,
+  bloom: 0.06,
   bloomThreshold: 0.85,
   chromaticAberration: 0,
   exposure: 1,
@@ -174,7 +176,7 @@ const DEFAULT_EXPORT: ExportSettings = {
   fps: 30,
   quality: 0.92,
   transparent: false,
-  fileName: 'artfan-mockup',
+  fileName: 'vitrine-mockup',
 };
 
 export interface SceneStoreState {
@@ -201,6 +203,8 @@ export interface SceneStoreState {
   exportProgress: number;
 
   // ── UI 状态 ──
+  /** 新建/换型使用自动构图，手动机位与外部工程保留原构图。 */
+  autoFrame: boolean;
   selectedObjectId: string | null;
   selectedTextId: string | null;
   sidebarOpen: boolean;
@@ -315,49 +319,23 @@ function makeObject(modelId: string, overrides?: Partial<SceneObject>): SceneObj
 
 const INITIAL_MODEL_ID = 'device-phone-pro';
 
-/**
- * 各模型局部坐标下（底部/基准为 y=0）的视觉中心高度（cm）。
- * 依据各建模组件几何尺寸常量整理，避免切换后相机 target 落在地面原点 y=0 而把上半截挤出画面。
- */
-const MODEL_LOCAL_CENTER_Y: Record<string, number> = {
-  'device-phone-pro': 8,
-  'device-phone-duo': 7.8,
-  'device-phone-flip': 8,
-  'device-tablet-pro': 10.7,
-  'device-laptop-pro': 10,
-  'device-monitor-studio': 32,
-  'device-watch-ultra': 5,
-  'device-glass-card': 8.3,
-  'device-floating-screens': 11,
-  'print-poster-hand': 34,
-  'print-poster-wall': 39.5,
-  'print-magazine-open': 1.6,
-  'print-book-hardcover': 14.25,
-  'print-business-card': 4,
-  'print-vinyl-sleeve': 15.75,
-  'print-tote-bag': 24,
-  'print-billboard-street': 56,
-  'print-gallery-frame': 25,
-  'print-hanging-banner': 39.25,
-  'pack-serum-pump': 9.5,
-  'pack-dropper-bottle': 6.5,
-  'pack-cream-jar': 3.5,
-  'pack-cosmetic-tube': 7.5,
-  'pack-beverage-can': 6,
-  'pack-rigid-box': 5,
-  'pack-mailer-box': 9,
-  'pack-pouch-bag': 10,
-  'pack-candle-jar': 5.3,
-  'wear-hoodie-ghost': 38,
-  'wear-tee-flat': 44,
-  'wear-cap': 7,
-  'wear-hang-tag': 8,
-  'set-clay-arch': 48,
-  'set-stone-podium': 20,
-  'set-dune-stage': 10,
-  'set-gallery-wall': 80,
-  'set-stair-niche': 60,
-};
+function viewRatio(aspect: AspectPresetId): number {
+  return typeof window === 'undefined'
+    ? parseAspectRatio(aspect, 16, 9)
+    : parseAspectRatio(aspect, window.innerWidth, window.innerHeight);
+}
+
+/** 取景只由新建、换型、排版或显式重新构图触发，手动机位和载入文件不被覆盖。 */
+function compose(objects: SceneObject[], camera: CameraState, aspect: AspectPresetId): CameraState {
+  const visible = objects.filter(o => o.visible);
+  const products = visible.filter(o => !isSetObject(o));
+  const subjects = products.length ? products : visible;
+  if (!subjects.length) return camera;
+  const ratio = viewRatio(aspect);
+  return subjects.length === 1
+    ? frameForModel(subjects[0], camera, ratio)
+    : frameForGroup(subjects, camera, ratio);
+}
 
 /** 各模型典型占地宽度（cm），用于多样机排版间距估算（已计入对象 scale） */
 const MODEL_WIDTH_CM: Record<string, number> = {
@@ -389,6 +367,10 @@ const MODEL_WIDTH_CM: Record<string, number> = {
   'pack-mailer-box': 26,
   'pack-pouch-bag': 13,
   'pack-candle-jar': 9,
+  'print-lightbox': 58,
+  'print-poster-triptych': 104,
+  'pack-coffee-pouch': 14,
+  'pack-paper-cup': 9,
   'wear-hoodie-ghost': 60,
   'wear-tee-flat': 84,
   'wear-cap': 22,
@@ -397,40 +379,6 @@ const MODEL_WIDTH_CM: Record<string, number> = {
 
 function positiveAspect(value: number | undefined): number {
   return value !== undefined && Number.isFinite(value) && value > 0 ? value : 1;
-}
-
-function localVisualCenterY(def: ModelDefinition | undefined, params: ParamBag): number {
-  if (!def) return 12;
-  if (def.id === 'wear-tee-flat') return params.layout === 'flat' ? 2 : 44;
-  if (def.id === 'print-hanging-banner') {
-    if (params.ratio === '2:3') return 33.25;
-    if (params.ratio === '3:4') return 31.25;
-    return 39.25;
-  }
-  if (def.id === 'device-glass-card') {
-    const h =
-      params.cardRatio === '1:1' ? 13.6 : params.cardRatio === '16:9' ? 10.125 : 16;
-    return h / 2 + 0.35;
-  }
-  return MODEL_LOCAL_CENTER_Y[def.id] ?? Math.max(2, def.focusDistance * 0.28);
-}
-
-/** 将模型局部视觉中心 `(0, localCenterY, 0)` 经对象 scale、欧拉角（XYZ，度）与位移变换到世界坐标 */
-function worldVisualCenter(transform: Transform, localCenterY: number): Vec3 {
-  const ly = localCenterY * transform.scale[1];
-  const x = (transform.rotation[0] * Math.PI) / 180;
-  const y = (transform.rotation[1] * Math.PI) / 180;
-  const z = (transform.rotation[2] * Math.PI) / 180;
-  const a = Math.cos(x);
-  const b = Math.sin(x);
-  const c = Math.cos(y);
-  const d = Math.sin(y);
-  const e = Math.cos(z);
-  const f = Math.sin(z);
-  const ox = -c * f * ly;
-  const oy = (a * e - b * d * f) * ly;
-  const oz = (b * e + a * d * f) * ly;
-  return [transform.position[0] + ox, transform.position[1] + oy, transform.position[2] + oz];
 }
 
 /**
@@ -559,9 +507,7 @@ interface ModelSwitchPlan {
   name: string;
   params: ParamBag;
   media: Record<string, MediaPlacement>;
-  position: Vec3;
-  target: Vec3;
-  focusDistance: number;
+  transform: Transform;
 }
 
 function buildModelSwitchPlan(
@@ -581,53 +527,31 @@ function buildModelSwitchPlan(
   const params: ParamBag = defaultParamsFor(nextDef);
   for (const p of nextDef.params) {
     const prev = obj.params[p.key];
-    if (prev !== undefined && typeof prev === typeof p.default) {
-      params[p.key] = prev;
-    }
+    if (prev === undefined || typeof prev !== typeof p.default) continue;
+    if (p.type === 'select' && !p.options.some(option => option.value === prev)) continue;
+    if (p.type === 'slider' && (typeof prev !== 'number' || !Number.isFinite(prev) || prev < p.min || prev > p.max)) continue;
+    params[p.key] = prev;
   }
 
   const media = migrateMediaForSwitch(obj.media, oldDef, nextDef, state.assets);
-
-  // 自动取景：target 对准新模型视觉中心，距离取 focusDistance，保留当前相机观察方向
-  const center = worldVisualCenter(obj.transform, localVisualCenterY(nextDef, params));
-  const cam = state.camera;
-  let dx = cam.position[0] - cam.target[0];
-  let dy = cam.position[1] - cam.target[1];
-  let dz = cam.position[2] - cam.target[2];
-  let len = Math.hypot(dx, dy, dz);
-  if (!Number.isFinite(len) || len < 1e-3) {
-    dx = 0;
-    dy = 0.25;
-    dz = 1;
-    len = Math.hypot(dx, dy, dz);
-  }
-  const nx = dx / len;
-  const ny = dy / len;
-  const nz = dz / len;
-  const dist = Math.max(1, nextDef.focusDistance);
-  const target: Vec3 = [center[0], center[1], center[2]];
-  const position: Vec3 = [
-    target[0] + nx * dist,
-    target[1] + ny * dist,
-    target[2] + nz * dist,
-  ];
-
-  return { modelId: nextModelId, name, params, media, position, target, focusDistance: dist };
+  // 默认摆位跟随新型号，手动摆过的产品则保留用户变换和时间轴绑定。
+  const untouched = oldDef && (['position', 'rotation', 'scale'] as const).every(key =>
+    obj.transform[key].every((v, i) => v === oldDef.defaultTransform[key][i]));
+  const transform = untouched ? structuredClone(nextDef.defaultTransform) : obj.transform;
+  return { modelId: nextModelId, name, params, media, transform };
 }
 
-function applyModelSwitchPlan(
-  obj: SceneObject,
-  camera: CameraState,
-  plan: ModelSwitchPlan,
-): void {
-  // 原地修改：不动 obj.id / 数组下标 / transform / visible / locked
-  obj.modelId = plan.modelId;
-  obj.name = plan.name;
-  obj.params = plan.params;
-  obj.media = plan.media;
-  camera.position = [...plan.position];
-  camera.target = [...plan.target];
-  camera.focusDistance = plan.focusDistance;
+function composeScene(s: SceneStoreState): void {
+  s.camera = compose(s.objects, s.camera, s.aspect);
+  s.autoFrame = true;
+}
+
+function applyModelSwitchPlan(obj: SceneObject, state: SceneStoreState, plan: ModelSwitchPlan): void {
+  Object.assign(obj, plan);
+  if (!obj.visible) return;
+  // 有可见主产品时，替换陈设不改动主产品构图与用户手动机位
+  if (isSetObject(obj) && state.objects.some((o) => o.visible && !isSetObject(o))) return;
+  composeScene(state);
 }
 
 function round3(v: number): number {
@@ -728,6 +652,7 @@ export const useSceneStore = create<SceneStoreState>()(
     exporting: false,
     exportProgress: 0,
 
+    autoFrame: true,
     selectedObjectId: null,
     selectedTextId: null,
     sidebarOpen: true,
@@ -746,13 +671,20 @@ export const useSceneStore = create<SceneStoreState>()(
 
     setProjectName: (name) => set((s) => { s.projectName = name; }),
     setQuality: (q) => set((s) => { s.quality = q; }),
-    setAspect: (a) => set((s) => { s.aspect = a; }),
+    setAspect: (a) => set((s) => {
+      if (s.aspect === a) return;
+      s.aspect = a;
+      if (s.autoFrame) composeScene(s);
+    }),
 
     addObject: (modelId, overrides) => {
       historyCheckpoint?.();
       const obj = makeObject(modelId, overrides);
       set((s) => {
         s.objects.push(obj);
+        if (obj.visible && (!isSetObject(obj) || !s.objects.some(o => o.visible && !isSetObject(o)))) {
+          composeScene(s);
+        }
         s.selectedObjectId = obj.id;
         s.selectedTextId = null;
         s.inspectorTab = 'object';
@@ -878,7 +810,7 @@ export const useSceneStore = create<SceneStoreState>()(
       set((s) => {
         const obj = s.objects.find((o) => o.id === objectId);
         if (!obj || obj.modelId === plan.modelId) return;
-        applyModelSwitchPlan(obj, s.camera, plan);
+        applyModelSwitchPlan(obj, s, plan);
         if (s.activeSlot && s.activeSlot.objectId === objectId) {
           const stillValid = getModel(plan.modelId)?.slots.some(
             (slot) => slot.id === s.activeSlot?.slotId,
@@ -906,7 +838,7 @@ export const useSceneStore = create<SceneStoreState>()(
         set((s) => {
           const obj = s.objects.find((o) => o.id === targetSet.id);
           if (!obj || obj.modelId === plan.modelId) return;
-          applyModelSwitchPlan(obj, s.camera, plan);
+          applyModelSwitchPlan(obj, s, plan);
           if (s.activeSlot && s.activeSlot.objectId === targetSet.id) s.activeSlot = null;
         });
         return;
@@ -930,7 +862,7 @@ export const useSceneStore = create<SceneStoreState>()(
       set((s) => {
         const obj = s.objects.find((o) => o.id === target.id);
         if (!obj || obj.modelId === plan.modelId) return;
-        applyModelSwitchPlan(obj, s.camera, plan);
+        applyModelSwitchPlan(obj, s, plan);
         s.selectedObjectId = obj.id;
         s.selectedTextId = null;
         if (s.activeSlot) {
@@ -975,14 +907,16 @@ export const useSceneStore = create<SceneStoreState>()(
           o.transform.position = [...target.position];
           if (target.rotation) o.transform.rotation = [...target.rotation];
         }
+        composeScene(s);
       });
+      historyCheckpoint?.();
     },
 
     addTextLayer: (partial) => {
       const layer: TextLayer = {
         id: uid('txt'),
         name: '文字',
-        text: 'ART FAN',
+        text: 'VITRINE',
         fontFamily: 'Space Grotesk',
         fontSize: 64,
         fontWeight: 700,
@@ -1057,7 +991,10 @@ export const useSceneStore = create<SceneStoreState>()(
     patchEnvironment: (patch) => set((s) => { Object.assign(s.environment, patch); }),
     patchBackdrop: (patch) => set((s) => { Object.assign(s.backdrop, patch); }),
     patchStage: (patch) => set((s) => { Object.assign(s.stage, patch); }),
-    patchCamera: (patch) => set((s) => { Object.assign(s.camera, patch); }),
+    patchCamera: (patch) => set((s) => {
+      Object.assign(s.camera, patch);
+      if (patch.position || patch.target || patch.focalLength !== undefined) s.autoFrame = false;
+    }),
     patchPost: (patch) => set((s) => { Object.assign(s.post, patch); }),
     patchExport: (patch) => set((s) => { Object.assign(s.exportSettings, patch); }),
 
@@ -1108,22 +1045,46 @@ export const useSceneStore = create<SceneStoreState>()(
         s.timeline.simple.endPoses = {};
       }),
 
-    applyPreset: (preset) =>
+    applyPreset: (preset) => {
+      if (get().exporting) return;
+      historyCheckpoint?.();
+      // 给每次应用分配新 ID，避免旧场景的异步回调命中新对象。动画引用同步迁移。
+      const snap = structuredClone(preset.snapshot);
+      const objects = new Map(snap.objects.map(o => [o.id, uid('obj')]));
+      const texts = new Map(snap.textLayers.map(t => [t.id, uid('txt')]));
+      for (const obj of snap.objects) obj.id = objects.get(obj.id)!;
+      for (const text of snap.textLayers) text.id = texts.get(text.id)!;
+      const timeline = { ...structuredClone(DEFAULT_TIMELINE), ...structuredClone(preset.timeline), playing: false };
+      for (const key of ['startPoses', 'endPoses'] as const) {
+        timeline.simple[key] = Object.fromEntries(Object.entries(timeline.simple[key]).flatMap(([id, pose]) => {
+          const next = objects.get(id);
+          return next ? [[next, pose]] : [];
+        }));
+      }
+      for (const track of timeline.tracks) {
+        track.path = track.path.replace(/^(obj|text):([^.]+)\./, (prefix, type, id) => {
+          const next = (type === 'obj' ? objects : texts).get(id);
+          return next ? `${type}:${next}.` : prefix;
+        }) as KeyframeTrack['path'];
+      }
       set((s) => {
-        const snap = structuredClone(preset.snapshot);
-        s.objects = snap.objects.map((o) => ({ ...o, id: uid('obj') }));
-        s.textLayers = snap.textLayers.map((t) => ({ ...t, id: uid('txt') }));
+        s.objects = snap.objects;
+        s.textLayers = snap.textLayers;
         s.environment = snap.environment;
         s.backdrop = snap.backdrop;
         s.stage = snap.stage;
         s.camera = snap.camera;
         s.post = snap.post;
         s.aspect = snap.aspect;
-        if (preset.timeline) Object.assign(s.timeline, structuredClone(preset.timeline));
-        s.selectedObjectId = s.objects[0]?.id ?? null;
+        s.timeline = timeline;
+        s.playhead = 0;
+        s.autoFrame = false;
+        s.selectedObjectId = snap.objects.find(o => o.visible && !isSetObject(o))?.id ?? snap.objects[0]?.id ?? null;
         s.selectedTextId = null;
         s.activeSlot = null;
-      }),
+      });
+      historyCheckpoint?.();
+    },
 
     saveCurrentAsPreset: (name, thumbnail) => {
       // 必须在 set() 外基于 get() 的普通状态完成快照与 structuredClone，
@@ -1210,6 +1171,8 @@ export const useSceneStore = create<SceneStoreState>()(
         s.backdrop = doc.scene.backdrop;
         s.stage = doc.scene.stage;
         s.camera = doc.scene.camera;
+        s.autoFrame = false;
+        s.playhead = 0;
         s.post = doc.scene.post;
         s.aspect = doc.scene.aspect;
         s.timeline = doc.timeline;
@@ -1230,6 +1193,7 @@ export const useSceneStore = create<SceneStoreState>()(
         s.backdrop = structuredClone(DEFAULT_BACKDROP);
         s.stage = structuredClone(DEFAULT_STAGE);
         s.camera = structuredClone(DEFAULT_CAMERA);
+        s.autoFrame = true;
         s.post = structuredClone(DEFAULT_POST);
         s.timeline = structuredClone(DEFAULT_TIMELINE);
         s.playhead = 0;

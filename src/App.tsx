@@ -8,7 +8,7 @@
  *     经 `onMenuAction` 派发，纯浏览器预览时由本组件兜底监听。
  */
 
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { SceneCanvas } from '@/three/stage';
 import { ASPECT_RATIOS } from '@/export/sizing';
@@ -31,6 +31,7 @@ import { openProject, saveProject } from '@/store/projectIO';
 
 function dispatchMenuAction(action: string): void {
   const st = useSceneStore.getState();
+  if (st.exporting && action !== 'export') return;
   switch (action) {
     case 'open-project':
       void openProject();
@@ -39,7 +40,7 @@ function dispatchMenuAction(action: string): void {
       void saveProject();
       break;
     case 'export':
-      if (!st.exporting) st.setUI({ exportDialogOpen: true });
+      st.setUI({ exportDialogOpen: true });
       break;
     case 'toggle-hud':
       st.setUI({ hudHidden: !st.hudHidden });
@@ -68,11 +69,34 @@ export function App(): React.JSX.Element {
     new URLSearchParams(window.location.search).get('cli') === '1';
   const aspect = useSceneStore((s) => s.aspect);
 
-  // auto 时不加内联样式，画幅框铺满整个视口；指定画幅时用 CSS 变量锁定比例
-  const stageStyle: React.CSSProperties | undefined =
-    aspect === 'auto'
-      ? undefined
-      : ({ '--stage-ratio': String(ASPECT_RATIOS[aspect]) } as React.CSSProperties);
+  const workspace = useRef<HTMLDivElement>(null);
+  const left = useSceneStore(s => s.sidebarOpen);
+  const right = useSceneStore(s => s.inspectorOpen);
+  const expanded = useSceneStore(s => s.timelineExpanded);
+  const hidePanels = useSceneStore(s => s.hudHidden) || isCli;
+  const [windowRatio, setWindowRatio] = useState(() => window.innerWidth / window.innerHeight);
+
+  // 预览与文字一起缩放，收起侧栏或时间轴不会改变作品比例。
+  useLayoutEffect(() => {
+    const host = workspace.current;
+    if (!host || isCli) return;
+    const bar = document.querySelector<HTMLElement>('.af-timeline-layer');
+    const measure = () => {
+      setWindowRatio(window.innerWidth / Math.max(window.innerHeight, 1));
+      const height = expanded && !hidePanels && bar ? bar.offsetHeight : 0;
+      host.style.setProperty('--timeline-reserve', `${height}px`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    if (bar) observer.observe(bar);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [expanded, hidePanels, isCli]);
+  const ratio = aspect === 'auto' ? windowRatio : ASPECT_RATIOS[aspect];
+  const stageStyle = { '--stage-ratio': String(ratio || windowRatio) } as React.CSSProperties;
 
   // Electron 原生菜单动作派发
   useEffect(() => {
@@ -113,7 +137,8 @@ export function App(): React.JSX.Element {
       data-platform={bridge?.platform ?? 'web'}
       data-cli={isCli ? 'true' : 'false'}
     >
-      <div className="af-shell__canvas">
+      <div className="af-shell__canvas" ref={workspace} data-editing={!hidePanels}
+        data-left={left} data-right={right}>
         {/* 画幅框：把 3D 画布与文字层锁进 store.aspect，保证预览即导出构图、导出零拉伸 */}
         <div className="af-shell__stage" style={stageStyle}>
           <SceneCanvas />

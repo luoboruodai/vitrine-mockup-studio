@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import type { ModelDefinition, ModelRenderProps } from '@/types/scene';
 import {
   KeycapDeck,
+  SCREEN_LAYER_GAP,
   ScreenPlane,
   buildKeyboardLayout,
   colorParam,
@@ -38,6 +39,11 @@ const HINGE_Z = -10.2;
 const SCREEN_W = 30.2;
 const SCREEN_H = (SCREEN_W * 10) / 16; // 18.875 cm，精确 16:10
 const SCREEN_Y = 10.82;
+
+const LID_BEZEL_D = 0.04;
+const LID_BEZEL_FRONT_Z = 0.035;
+const SCREEN_Z = LID_BEZEL_FRONT_Z + SCREEN_LAYER_GAP;
+const NOTCH_D = 0.016;
 
 const BODY_COLORS: Record<string, string> = {
   'space-black': '#2c2d32',
@@ -121,11 +127,11 @@ function LaptopProComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
     [],
   );
   const lidBezelGeom = useDisposable(
-    () => createSlabGeometry(W - 0.35, LID_H - 0.35, 0.04, 0.78, 0.006, 18, 1),
+    () => createSlabGeometry(W - 0.35, LID_H - 0.35, LID_BEZEL_D, 0.78, 0.006, 18, 1),
     [],
   );
   const notchGeom = useDisposable(
-    () => createSlabGeometry(3.1, 0.68, 0.016, 0.18, 0.003, 10, 1),
+    () => createSlabGeometry(3.1, 0.68, NOTCH_D, 0.18, 0.003, 10, 1),
     [],
   );
 
@@ -276,32 +282,33 @@ function LaptopProComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
         <mesh
           geometry={lidBezelGeom}
           material={bezelMat}
-          position={[0, LID_H / 2, 0.015]}
+          position={[0, LID_H / 2, LID_BEZEL_FRONT_Z - LID_BEZEL_D / 2]}
           receiveShadow
         />
 
-        {/* 16:10 Liquid Retina 屏幕（独立 mesh，+Z 法线，0..1 UV） */}
+        {/* 16:10 Liquid Retina 屏幕（独立 mesh，+Z 法线，0..1 UV，高于黑边 SCREEN_LAYER_GAP） */}
         <ScreenPlane
           width={SCREEN_W}
           height={SCREEN_H}
           radius={0.42}
           texture={screenTex}
+          slot={slots.screen}
           brightness={screenBrightness}
           roughness={screenRough}
-          position={[0, SCREEN_Y, 0.042]}
+          position={[0, SCREEN_Y, SCREEN_Z]}
         />
 
-        {/* 顶部屏幕刘海与摄像头 */}
+        {/* 顶部屏幕刘海与摄像头（真实厚度位于屏幕前方，靠深度测试自然遮挡） */}
         <mesh
           geometry={notchGeom}
           material={notchMat}
-          position={[0, SCREEN_Y + SCREEN_H / 2 - 0.34, 0.054]}
+          position={[0, SCREEN_Y + SCREEN_H / 2 - 0.34, SCREEN_Z + NOTCH_D / 2 + 0.004]}
         />
         <mesh
           geometry={detailGeoms[2]}
           material={darkMat}
           rotation={[Math.PI / 2, 0, 0]}
-          position={[0, SCREEN_Y + SCREEN_H / 2 - 0.34, 0.064]}
+          position={[0, SCREEN_Y + SCREEN_H / 2 - 0.34, SCREEN_Z + NOTCH_D + 0.012]}
         />
       </group>
     </group>

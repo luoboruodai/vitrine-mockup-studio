@@ -8,7 +8,9 @@ import { Crosshair, RotateCcw } from 'lucide-react';
 import type { SceneObject, Vec3 } from '@/types/scene';
 import { useSceneStore } from '@/store/sceneStore';
 import { getModel } from '@/three/registry';
-import { getRenderContext } from '@/three/stage/canvasBridge';
+import { getActiveCanvas, getRenderContext } from '@/three/stage/canvasBridge';
+import { frameForModel } from '@/three/stage/framing';
+import { parseAspectRatio } from '@/export/sizing';
 import { Button, NumberField, Section } from '@/ui/kit';
 
 const AXES = ['X', 'Y', 'Z'] as const;
@@ -44,6 +46,37 @@ export function getObjectVisualCenter(object: SceneObject): Vec3 {
   return [px, py + Number(halfHeight.toFixed(2)), pz];
 }
 
+/** 主动聚焦用画幅宽高比（w/h）：指定画幅按导出比例，自适应取当前画布宽高比 */
+export function getFramingAspect(): number {
+  const canvas = getActiveCanvas();
+  const w = canvas?.clientWidth || canvas?.width || 16;
+  const h = canvas?.clientHeight || canvas?.height || 9;
+  return parseAspectRatio(useSceneStore.getState().aspect, w, h);
+}
+
+/** 把 frameForModel 结果写入相机，并保持手动光圈/景深开关等未涉及参数不变 */
+export function applyFramedCamera(object: SceneObject, autoRotateOff = false): void {
+  const st = useSceneStore.getState();
+  const camera = st.camera;
+  const framed = frameForModel(object, camera, getFramingAspect());
+  const dist = Math.hypot(
+    framed.position[0] - framed.target[0],
+    framed.position[1] - framed.target[1],
+    framed.position[2] - framed.target[2],
+  );
+  const focusDistance =
+    Number.isFinite(framed.focusDistance) && framed.focusDistance > 0
+      ? framed.focusDistance
+      : Number((Number.isFinite(dist) && dist > 0 ? dist : camera.focusDistance).toFixed(2));
+  st.patchCamera({
+    position: [...framed.position] as Vec3,
+    target: [...framed.target] as Vec3,
+    focalLength: framed.focalLength,
+    focusDistance,
+    ...(autoRotateOff ? { autoRotateSpeed: 0 } : {}),
+  });
+}
+
 function Vec3Row({
   label,
   value,
@@ -61,20 +94,24 @@ function Vec3Row({
   disabled?: boolean;
   onChange: (next: Vec3) => void;
 }): React.JSX.Element {
+  const groupLabel = unit ? `${label}（${unit}）` : label;
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 8 }}>
-      <span className="af-label" style={{ fontSize: 'var(--af-text-xs)' }}>
-        {label}
+    <div role="group" aria-label={groupLabel} style={{ marginBottom: 8 }}>
+      <span
+        className="af-label"
+        style={{ display: 'block', marginBottom: 4, fontSize: 'var(--af-text-xs)' }}
+      >
+        {groupLabel}
       </span>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 4 }}>
         {AXES.map((axis, i) => (
           <NumberField
             key={axis}
+            compact
             label={axis}
             value={Number(value[i].toFixed(3))}
             step={step}
             min={min}
-            unit={unit}
             disabled={disabled}
             onChange={(v) => {
               if (!Number.isFinite(v)) return;
@@ -91,8 +128,6 @@ function Vec3Row({
 
 export function TransformSection({ object }: { object: SceneObject }): React.JSX.Element {
   const updateObjectTransform = useSceneStore((s) => s.updateObjectTransform);
-  const patchCamera = useSceneStore((s) => s.patchCamera);
-  const camera = useSceneStore((s) => s.camera);
   const toast = useSceneStore((s) => s.toast);
 
   const def = getModel(object.modelId);
@@ -108,37 +143,11 @@ export function TransformSection({ object }: { object: SceneObject }): React.JSX
     toast(`已重置「${object.name}」姿态`);
   };
 
-  const handleFocus = () => {
-    // 对准对象视觉中心（世界包围盒中心），而不是地面原点 position.y
-    const target = getObjectVisualCenter(object);
-    const scale = object.transform.scale;
-    const scaleFactor = Math.max(scale[0], scale[1], scale[2], 0.05);
-    const dist = Math.min(390, Math.max(16, (def?.focusDistance ?? 60) * scaleFactor));
-    const dx = camera.position[0] - camera.target[0];
-    const dy = camera.position[1] - camera.target[1];
-    const dz = camera.position[2] - camera.target[2];
-    const len = Math.hypot(dx, dy, dz);
-    // 保留当前观察方向，只平移取景中心并调整距离
-    const nx = len > 1e-3 ? dx / len : 0;
-    const ny = len > 1e-3 ? dy / len : 0.24;
-    const nz = len > 1e-3 ? dz / len : 1;
-    const nLen = Math.hypot(nx, ny, nz) || 1;
-    patchCamera({
-      target,
-      position: [
-        Number((target[0] + (nx / nLen) * dist).toFixed(2)),
-        Number((target[1] + (ny / nLen) * dist).toFixed(2)),
-        Number((target[2] + (nz / nLen) * dist).toFixed(2)),
-      ],
-      focusDistance: Number(dist.toFixed(2)),
-    });
-  };
-
   return (
     <Section title="变换" defaultOpen>
       {disabled && (
         <div style={{ fontSize: 'var(--af-text-xs)', color: 'var(--af-warm)' }}>
-          对象已锁定，解锁后才能修改变换
+          已锁定，解锁后可改数值
         </div>
       )}
       <div>
@@ -167,18 +176,14 @@ export function TransformSection({ object }: { object: SceneObject }): React.JSX
           onChange={(scale) => updateObjectTransform(object.id, { scale })}
         />
       </div>
-      <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-        <Button size="sm" variant="ghost" onClick={handleFocus}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <Crosshair size={13} />
-            聚焦到对象
-          </span>
+      <div className="af-btn-group-row">
+        <Button size="sm" variant="ghost" onClick={() => applyFramedCamera(object, true)}>
+          <Crosshair size={12} />
+          <span>聚焦对象</span>
         </Button>
         <Button size="sm" variant="ghost" disabled={disabled} onClick={handleReset}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <RotateCcw size={13} />
-            重置姿态
-          </span>
+          <RotateCcw size={12} />
+          <span>重置姿态</span>
         </Button>
       </div>
     </Section>

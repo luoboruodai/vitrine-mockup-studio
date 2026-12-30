@@ -9,6 +9,7 @@ import type { ModelDefinition, ModelRenderProps } from '@/types/scene';
 import {
   CameraLens,
   KeycapDeck,
+  SCREEN_LAYER_GAP,
   ScreenPlane,
   boolParam,
   buildKeyboardLayout,
@@ -33,6 +34,10 @@ const D = 0.6;
 const SCREEN_W = 26.4;
 const SCREEN_H = 19.8; // 精确 4:3
 const SCREEN_R = 0.85;
+
+const BEZEL_D = 0.04;
+const BEZEL_FRONT_Z = D / 2 + 0.015;
+const SCREEN_Z = BEZEL_FRONT_Z + SCREEN_LAYER_GAP;
 
 const BODY_COLORS: Record<string, string> = {
   'space-black': '#2b2c31',
@@ -93,7 +98,7 @@ function TabletProComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
   // 平板机身几何
   const frameGeom = useDisposable(() => createSlabGeometry(W, H, D, 1.05, 0.09, 16, 3), []);
   const bezelGeom = useDisposable(
-    () => createSlabGeometry(W - 0.16, H - 0.16, 0.04, 0.98, 0.008, 14, 1),
+    () => createSlabGeometry(W - 0.16, H - 0.16, BEZEL_D, 0.98, 0.008, 14, 1),
     [],
   );
   const camPlateauGeom = useDisposable(
@@ -209,25 +214,30 @@ function TabletProComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
       <group position={[0, pivotY, pivotZ]} rotation={[-deg(standAngle), 0, 0]}>
         <group position={[0, H / 2, 0]}>
           <mesh geometry={frameGeom} material={bodyMat} castShadow receiveShadow />
-          <mesh geometry={bezelGeom} material={bezelMat} position={[0, 0, D / 2 - 0.005]} />
+          <mesh
+            geometry={bezelGeom}
+            material={bezelMat}
+            position={[0, 0, BEZEL_FRONT_Z - BEZEL_D / 2]}
+          />
 
-          {/* 4:3 屏幕 */}
+          {/* 4:3 屏幕（与黑边盖板保持 SCREEN_LAYER_GAP 真实层距） */}
           <ScreenPlane
             width={SCREEN_W}
             height={SCREEN_H}
             radius={SCREEN_R}
             texture={screenTex}
+            slot={slots.screen}
             brightness={screenBrightness}
             roughness={screenRough}
-            position={[0, 0, D / 2 + 0.016]}
+            position={[0, 0, SCREEN_Z]}
           />
 
-          {/* 横屏顶边前摄 */}
+          {/* 横屏顶边前摄（位于屏幕上方黑边区，贴合盖板正面） */}
           <mesh
             geometry={miscGeoms[0]}
             material={darkMat}
             rotation={[Math.PI / 2, 0, 0]}
-            position={[0, H / 2 - 0.42, D / 2 + 0.02]}
+            position={[0, H / 2 - 0.42, BEZEL_FRONT_Z + 0.0085]}
           />
 
           {/* 背部左上角方形单摄 + LiDAR + 闪光灯 */}

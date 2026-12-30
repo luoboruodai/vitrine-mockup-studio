@@ -13,10 +13,11 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { Canvas, useFrame, useStore, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { evaluateAt } from '@/anim';
-import { DEFAULT_CAMERA, useSceneStore } from '@/store/sceneStore';
+import { computeExportSize, MAX_EXPORT_EDGE } from '@/export/sizing';
+import { DEFAULT_CAMERA, useSceneStore, type SceneStoreState } from '@/store/sceneStore';
 import type { QualityPresetId } from '@/types/scene';
 import {
   applyPoseToAll,
@@ -70,29 +71,57 @@ function RendererSync() {
 /** 时间轴播放与 scrub 驱动器（以 priority 0 运行，先于 EffectComposer 的渲染帧） */
 function AnimationDriver() {
   const lastAppliedPlayheadRef = useRef<number | null>(null);
+  const lastPausedSlicesRef = useRef<{
+    timeline: SceneStoreState['timeline'];
+    objects: SceneStoreState['objects'];
+    textLayers: SceneStoreState['textLayers'];
+  } | null>(null);
   const wasExportingRef = useRef(false);
+
+  // 同步释放残留 poseOverride：导出结束、开始播放、或非导出态拖动时间轴时立即回到实时 playhead 姿态，
+  // 不等下一帧 useFrame，避免视口短暂或持续停在旧导出帧（也覆盖未经过 setExporting 的 renderFrameAt 调用）。
+  useEffect(() => {
+    return useSceneStore.subscribe((state, prev) => {
+      if (!getPoseOverride()) return;
+      const exportEnded = prev.exporting && !state.exporting;
+      const playbackStarted = !state.exporting && !prev.timeline.playing && state.timeline.playing;
+      const scrubbedOutsideExport = !state.exporting && state.playhead !== prev.playhead;
+      if (exportEnded || playbackStarted || scrubbedOutsideExport) {
+        clearFrameOverride();
+      }
+    });
+  }, []);
 
   useFrame((_, rawDelta) => {
     const st = useSceneStore.getState();
+    const playingNow = st.timeline.playing && !st.exporting;
 
     // 导出刚结束（S10 只负责 setExporting(false)），自动释放逐帧覆盖，避免视口停在最后一帧
     const justFinishedExport = wasExportingRef.current && !st.exporting;
     wasExportingRef.current = st.exporting;
     if (justFinishedExport && getPoseOverride()) {
       clearFrameOverride();
+      lastAppliedPlayheadRef.current = st.playhead;
     }
 
-    // 逐帧导出 / 步进模式：保持覆盖姿态，不推进播放头；用户点击播放则立即交还控制权
+    // 逐帧导出 / 步进模式：保持覆盖姿态，不推进播放头；非导出态用户点击播放则立即交还控制权
     const override = getPoseOverride();
-    if (override && !st.timeline.playing) {
+    const pausedSlices = {
+      timeline: st.timeline,
+      objects: st.objects,
+      textLayers: st.textLayers,
+    };
+    if (override && !playingNow) {
       applyPoseToAll(override.pose, override.time);
+      lastAppliedPlayheadRef.current = st.playhead;
+      lastPausedSlicesRef.current = pausedSlices;
       return;
     }
-    if (override && st.timeline.playing) {
+    if (override && playingNow) {
       clearFrameOverride();
     }
 
-    if (st.timeline.playing) {
+    if (playingNow) {
       const duration = Math.max(st.timeline.duration, 0.001);
       const delta = Math.min(rawDelta, 0.1);
       let next = st.playhead + delta;
@@ -108,17 +137,114 @@ function AnimationDriver() {
       const pose = evaluateAt(useSceneStore.getState(), next);
       applyPoseToAll(pose, next);
       lastAppliedPlayheadRef.current = next;
+      lastPausedSlicesRef.current = pausedSlices;
       return;
     }
 
-    // 暂停状态：若用户拖动了 playhead，实时预览该时刻姿态
+    // 暂停状态：playhead 被拖动、首次挂载、或时间轴/对象/文字变更（切换场景、改轨道、换模型）时实时重估姿态
     const prev = lastAppliedPlayheadRef.current;
-    if (prev !== null && Math.abs(st.playhead - prev) > 1e-6) {
+    const slices = lastPausedSlicesRef.current;
+    const slicesChanged =
+      !slices ||
+      slices.timeline !== st.timeline ||
+      slices.objects !== st.objects ||
+      slices.textLayers !== st.textLayers;
+    if (prev === null || slicesChanged || Math.abs(st.playhead - prev) > 1e-6) {
       const pose = evaluateAt(st, st.playhead);
       applyPoseToAll(pose, st.playhead);
     }
     lastAppliedPlayheadRef.current = st.playhead;
+    lastPausedSlicesRef.current = pausedSlices;
   });
+
+  return null;
+}
+
+function resolvePreviewDpr(quality: QualityPresetId): number {
+  const dpr = dprForQuality(quality);
+  if (typeof dpr === 'number') return dpr;
+  // 与 R3F calculateDpr 口径一致，避免恢复预览后与 <Canvas dpr> 相互纠正
+  const target = typeof window !== 'undefined' ? (window.devicePixelRatio ?? 2) : 1;
+  return Math.min(Math.max(dpr[0], target), dpr[1]);
+}
+
+/**
+ * 导出分辨率与预览 DPR 同步器：
+ * - 预览可能缩放在双栏中间，drawing buffer 小于导出目标 longEdge 时会被 drawImage 放大发虚。
+ * - 导出期间（store.exporting 为 true）同步把 DPR 调到「真实导出目标 longEdge（上限 4096、且不超过硬件上限）/ 画布 CSS 长边」，
+ *   setDpr 触发 R3F store 订阅同步执行 gl.setPixelRatio + gl.setSize，不等待额外 rAF，也不改变画布 CSS 布局比例。
+ * - setExporting(false)（各导出 finally）同步恢复当前画质档预览 DPR；若导出中改画质/改容器尺寸或 <Canvas dpr> 重置，也会立即纠正回导出 DPR。
+ */
+function ExportDprSync() {
+  const r3fStore = useStore();
+
+  useLayoutEffect(() => {
+    let applying = false;
+    let maxEdgeCache: number | null = null;
+
+    const syncDpr = (): void => {
+      if (applying) return;
+      applying = true;
+      try {
+        const r3f = r3fStore.getState();
+        const app = useSceneStore.getState();
+        let desired = resolvePreviewDpr(app.quality);
+
+        if (app.exporting) {
+          const cssW = r3f.size.width > 0 ? r3f.size.width : 1;
+          const cssH = r3f.size.height > 0 ? r3f.size.height : 1;
+          const target = computeExportSize(app.exportSettings.longEdge, app.aspect, cssW, cssH);
+          const targetLongPx = Math.max(target.width, target.height);
+          if (maxEdgeCache === null) {
+            const context = r3f.gl.getContext();
+            const maxRenderbuffer =
+              Number(context.getParameter(context.MAX_RENDERBUFFER_SIZE)) || MAX_EXPORT_EDGE;
+            maxEdgeCache = Math.max(
+              2,
+              Math.min(
+                MAX_EXPORT_EDGE,
+                r3f.gl.capabilities.maxTextureSize || MAX_EXPORT_EDGE,
+                maxRenderbuffer,
+              ),
+            );
+          }
+          const maxEdge = maxEdgeCache;
+          const rawDpr = Math.min(
+            targetLongPx / Math.max(cssW, cssH),
+            maxEdge / cssW,
+            maxEdge / cssH,
+          );
+          if (Number.isFinite(rawDpr) && rawDpr > 0) desired = rawDpr;
+        }
+
+        if (Number.isFinite(desired) && Math.abs(r3f.viewport.dpr - desired) > 1e-4) {
+          r3f.setDpr(desired);
+        }
+      } finally {
+        applying = false;
+      }
+    };
+
+    const unsubScene = useSceneStore.subscribe((state, prev) => {
+      if (
+        state.exporting !== prev.exporting ||
+        state.quality !== prev.quality ||
+        state.aspect !== prev.aspect ||
+        state.exportSettings.longEdge !== prev.exportSettings.longEdge
+      ) {
+        syncDpr();
+      }
+    });
+    const unsubR3f = r3fStore.subscribe((state, prev) => {
+      if (state.size !== prev.size || state.viewport.dpr !== prev.viewport.dpr) syncDpr();
+    });
+    syncDpr();
+
+    return () => {
+      unsubScene();
+      unsubR3f();
+    };
+  }, [r3fStore]);
 
   return null;
 }
@@ -186,6 +312,7 @@ export function SceneCanvas() {
       style={{ width: '100%', height: '100%', display: 'block' }}
     >
       <RendererSync />
+      <ExportDprSync />
       <AnimationDriver />
       <StageRig />
       <CameraRig />

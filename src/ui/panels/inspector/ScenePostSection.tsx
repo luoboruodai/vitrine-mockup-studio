@@ -23,15 +23,21 @@ export function ScenePostSection(): React.JSX.Element {
         format={(v) => v.toFixed(2)}
         onChange={(bloom) => patchPost({ bloom })}
       />
-      <Slider
-        label="辉光阈值"
-        value={post.bloomThreshold}
-        min={0}
-        max={1}
-        step={0.01}
-        format={(v) => v.toFixed(2)}
-        onChange={(bloomThreshold) => patchPost({ bloomThreshold })}
-      />
+      <div
+        title={post.bloom <= 0.001 ? '辉光大于 0 后可调阈值' : undefined}
+        style={{ display: 'flex', flexDirection: 'column' }}
+      >
+        <Slider
+          label="辉光阈值"
+          value={post.bloomThreshold}
+          min={0}
+          max={1}
+          step={0.01}
+          disabled={post.bloom <= 0.001}
+          format={(v) => v.toFixed(2)}
+          onChange={(bloomThreshold) => patchPost({ bloomThreshold })}
+        />
+      </div>
       <Slider
         label="色差"
         value={post.chromaticAberration}
@@ -74,6 +80,7 @@ export function ScenePostSection(): React.JSX.Element {
         min={0}
         max={1}
         step={0.01}
+        editScale={100}
         format={(v) => `${Math.round(v * 100)}%`}
         onChange={(vignette) => patchBackdrop({ vignette })}
       />
@@ -83,6 +90,7 @@ export function ScenePostSection(): React.JSX.Element {
         min={0}
         max={0.4}
         step={0.005}
+        editScale={250}
         format={(v) => `${Math.round((v / 0.4) * 100)}%`}
         onChange={(grain) => patchBackdrop({ grain })}
       />

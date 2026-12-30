@@ -22,7 +22,7 @@ Vitrine（画廊与精品店的玻璃陈列柜）把海报、UI 界面、包装�
 
 ## 核心特性
 
-- **37 款纯程序化 3D 样机**：数码设备 9 / 平面印刷 10 / 包装器物 9 / 服饰配件 4 / 场景装置 5，厘米级建模，零外部 GLB / HDR 二进制下载依赖，搭配 18 种 PBR 材质预设（钛金属、拉丝铝、磨砂玻璃、素烧陶土、亚麻纸、丹宁、洞石等）。
+- **41 款纯程序化 3D 样机**：数码设备 9 / 平面印刷 12 / 包装器物 11 / 服饰配件 4 / 场景装置 5，厘米级建模，零外部 GLB / HDR 二进制下载依赖，搭配 18 种 PBR 材质预设（钛金属、拉丝铝、磨砂玻璃、素烧陶土、亚麻纸、丹宁、洞石等）。
 - **深夜画廊级摄影棚**：8 套程序化 Lightformer 环境（柔光棚、暗调轮廓、美术馆天窗、日落暖阳、赛博霓虹、工业 Loft、陶土白棚、沙漠暮色），支持环境强度与旋转、纯色 / 渐变 / 图片 / 透明背景、4 种地面模式（无 / 阴影 / 反射 / 陶土）、等效全画幅焦距与景深（DOF、光圈、对焦距离）以及 Bloom / 色差 / 曝光 / 对比度 / 饱和度后期。
 - **精细贴图系统**：图片与视频素材直接拖入窗口导入，绑定到模型的独立媒体槽位；支持 `cover` / `contain` / `stretch` 适配、UV 偏移、缩放、旋转、圆角与不透明度调节，空槽位使用 Vitrine 品牌占位贴图。
 - **杂志感 2D 文字图层**：在画布上直接拖拽排版、双击编辑文案，支持字重、字距、行高、对齐、描边与底衬；导出端与 DOM 预览共用同一垂直锚点，所见即所得。
@@ -30,9 +30,9 @@ Vitrine（画廊与精品店的玻璃陈列柜）把海报、UI 界面、包装�
 - **多画幅与批量导出**：支持 `auto`、`16:9`、`9:16`、`1:1`、`4:5`、`3:4`、`21:9`、`4:3` 八种画幅实时锁定，画布与文字层锁在同一画幅框内，导出零拉伸；长边最高 4096px（尺寸自动取偶）；静帧支持 PNG / JPEG / WebP，视频支持 MP4 / WebM / GIF，并可一键批量导出 5 套常用社媒尺寸。
 - **开放工程格式与无头 CLI**：工程保存为 `.vitrine.json`（向后兼容读取 `.artfan.json`）；`cli/vitrine-render.mjs` 在隐藏 Electron 窗口中复用同一套导出管线批量出图 / 出片。
 
-## 37 款样机
+## 41 款样机
 
-以下模型 ID、中文名（`nameZh`）、英文名（`name`）与贴图槽位数量均逐一核对自 `src/three/registry.ts` 及各目录注册文件（`devices/index.ts`、`print/index.ts`、`packaging/index.ts`、`apparel/index.ts`）。「槽位」指可绑定图片或视频的材质槽数量；「核心可调」节选自模型真实 `params` 定义。
+以下模型 ID、中文名（`nameZh`）、英文名（`name`）与贴图槽位数量均逐一核对自 `src/three/registry.ts` 及各目录注册文件（`devices/index.ts`、`print/index.ts`、`packaging/index.ts`、`apparel/index.ts`、`collections/index.ts`）。「槽位」指可绑定图片或视频的材质槽数量；「核心可调」节选自模型真实 `params` 定义。
 
 ### 数码设备（9）
 
@@ -48,7 +48,7 @@ Vitrine（画廊与精品店的玻璃陈列柜）把海报、UI 界面、包装�
 | `device-glass-card` | 悬浮毛玻璃卡片 | Glass Card | 1 | 玻璃色调与磨砂程度、3:4 / 1:1 / 9:16 / 16:9 卡片比例、层叠张数与厚度 |
 | `device-floating-screens` | 悬浮手机与 UI 卡片 | Floating UI Stage | 5 | 手机主屏 + 4 张悬浮卡片、展开间距、卡片数量、漂浮相位 |
 
-### 平面印刷（10）
+### 平面印刷（12）
 
 | 模型 ID | 中文名（`nameZh`） | 英文名（`name`） | 槽位 | 核心可调 |
 | --- | --- | --- | :---: | --- |
@@ -62,8 +62,10 @@ Vitrine（画廊与精品店的玻璃陈列柜）把海报、UI 界面、包装�
 | `print-billboard-street` | 街头海报墙 | Street Poster Wall | 4 | 4 个海报位、单幅/双联/四宫格版式、重叠程度、灯箱背光、墙面质感 |
 | `print-gallery-frame` | 画廊装裱画框 | Gallery Picture Frame | 1 | 原木/胡桃/哑黑/拉丝银铝框、框条与卡纸宽度、斜靠角度 |
 | `print-hanging-banner` | 悬挂展览吊旗 | Hanging Exhibition Banner | 1 | 三种幅面比例、布料垂坠摆动、挂杆工艺 |
+| `print-lightbox` | 超薄 LED 灯箱 | Slim LED Lightbox | 1 | 边框工艺（哑黑铝/氧化银/香槟金/白烤漆）、框宽、背光亮度、面板仰角、防眩光覆面 |
+| `print-poster-triptych` | 三联装裱海报 | Gallery Poster Triptych | 3 | 左/中/右三联独立画面、画框材质与框宽、卡纸衬边与颜色、联间净距、扇形内扣、纸张微卷 |
 
-### 包装器物（9）
+### 包装器物（11）
 
 | 模型 ID | 中文名（`nameZh`） | 英文名（`name`） | 槽位 | 核心可调 |
 | --- | --- | --- | :---: | --- |
@@ -76,6 +78,8 @@ Vitrine（画廊与精品店的玻璃陈列柜）把海报、UI 界面、包装�
 | `pack-mailer-box` | 飞机盒快递瓦楞盒 | Corrugated Mailer Box | 3 | 盒盖/前插舌/侧面印刷、S / M / L 盒型尺寸、开盖角度、纸张色调 |
 | `pack-pouch-bag` | 自立咖啡豆袋 | Stand-up Coffee Pouch | 2 | 袋身正反面、牛皮纸/哑光膜/铝箔/透明材质、填充饱满度、单向排气阀 |
 | `pack-candle-jar` | 香薰蜡烛杯 | Scented Candle Jar | 1 | 杯身标签、琥珀玻璃/磨砂/陶土材质、蜡体颜色、原木/胡桃/黑铁杯盖 |
+| `pack-coffee-pouch` | 八边封自立咖啡袋 | Flat-Bottom Coffee Pouch 500g | 2 | 正/背面双贴图、哑光/柔光/牛皮材质、袋身配色与饱满度、贴图工艺、封口压条与单向排气阀 |
+| `pack-paper-cup` | 外带咖啡纸杯 | Takeaway Paper Coffee Cup 16oz | 2 | 杯身与杯套双环绕贴图、纸杯质感与底色、杯盖款式与颜色、隔热杯套开关与配色 |
 
 ### 服饰配件（4）
 
@@ -124,7 +128,7 @@ Vitrine（画廊与精品店的玻璃陈列柜）把海报、UI 界面、包装�
 >      执行后再正常双击启动即可。
 > - **Windows（未代码签名）**：当前安装包未购买 OV/EV 代码签名证书。首次运行若弹出蓝色 SmartScreen「Windows 已保护你的电脑」窗口，点击「**更多信息 → 仍要运行**」即可继续安装或运行便携版。
 
-**当前验证边界（如实说明）**：37 款模型已在 macOS Electron 实机开发环境中逐一点击渲染验证通过；Windows 安装包已能构建，但**尚未在真实 Windows 机器上运行验证**。MP4 / WebM / GIF 视频导出依赖运行环境的 WebCodecs 编码器支持（应用内会实时探测并提示当前可用格式，详见「技术栈」与 `CHANGELOG.md`）。
+**当前验证边界（如实说明）**：41 款模型已在 macOS Electron 实机开发环境中逐一渲染验证通过；Windows 安装包已能构建，但**尚未在真实 Windows 机器上运行验证**。MP4 / WebM / GIF 视频导出依赖运行环境的 WebCodecs 编码器支持（应用内会实时探测并提示当前可用格式，详见「技术栈」与 `CHANGELOG.md`）。
 
 ## 快速上手
 
@@ -250,10 +254,11 @@ npm run dev        # 同时启动 Vite（http://127.0.0.1:5179）与 Electron
 │   ├── types/scene.ts        # 全局场景、素材槽位、时间轴、导出与 VitrineBridge 类型契约
 │   ├── store/                # Zustand 场景状态、撤销/重做历史、.vitrine.json 工程读写
 │   ├── three/
-│   │   ├── registry.ts       # 汇总 ALL_MODELS（5 类 37 款）与 CATEGORY_LABELS
+│   │   ├── registry.ts       # 汇总 ALL_MODELS（5 类 41 款）与 CATEGORY_LABELS
 │   │   ├── devices/          # 数码设备样机（9）
 │   │   ├── print/            # 平面印刷样机（10）
 │   │   ├── packaging/        # 包装器物样机（9）
+│   │   ├── collections/      # 扩展陈列样机（4：灯箱 / 三联海报 / 咖啡袋 / 纸杯）
 │   │   ├── apparel/          # 服饰配件（4）与场景装置（5）样机
 │   │   ├── materials/        # 18 种 PBR 材质预设、程序化纹理与色卡工具
 │   │   ├── media/            # 媒体导入、纹理缓存、贴图排布（cover/contain/stretch）

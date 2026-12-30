@@ -61,8 +61,14 @@ const IDLE_EVICT_MS = 15_000;
 /** 播放中允许的视频自然漂移上限（秒），超过则硬 seek 对齐 playhead */
 const PLAYBACK_DRIFT_TOLERANCE = 0.15;
 
-/** 暂停/拖动时间轴时的最小 seek 阈值（秒），避免无意义的重复赋值 */
-const SCRUB_SEEK_EPSILON = 0.02;
+/** 暂停/拖动时间轴时的最小 seek 阈值（秒）：1ms 保证停手后落在精确帧（60fps 单帧 16.7ms），不留 20ms 残差 */
+const SCRUB_SEEK_EPSILON = 0.001;
+
+/** 暂停拖动时间轴时的 seek 节流间隔（ms）：避免高频 currentTime 赋值反复打断解码器造成花屏/宏块 */
+const SCRUB_SEEK_INTERVAL_MS = 50;
+
+/** 尾随 seek 最小延迟（ms）：大于 30fps 帧间隔，避免仍在连续拖动时定时器抢在下一帧输入前打断解码 */
+const SCRUB_TRAILING_MIN_DELAY_MS = 34;
 
 /** 导出逐帧渲染时的对齐精度（秒） */
 const EXPORT_SEEK_EPSILON = 1e-3;
@@ -103,6 +109,12 @@ interface CacheEntry {
   /** 视频就绪后挂载的运行期监听器清理函数（随条目销毁调用） */
   videoCleanup: (() => void) | null;
   idleTimer: ReturnType<typeof setTimeout> | null;
+  /** 暂停 scrub 被节流时的单次尾随对齐定时器（销毁/新同步/导出 seek 前清除） */
+  scrubTimer: ReturnType<typeof setTimeout> | null;
+  /** 上次暂停分支发起 seek 的时间戳（performance.now()） */
+  lastScrubSeekAt: number;
+  /** 正在执行的导出精确 seek 计数：>0 时 store 同步与 scrub 定时器不得抢占 currentTime */
+  exportSeekActive: number;
   /** 加载代次：条目被销毁/重建后，旧回调据此自弃 */
   generation: number;
 }
@@ -111,6 +123,8 @@ const cache = new Map<string, CacheEntry>();
 const listenersById = new Map<string, Set<() => void>>();
 const mediaFailures = new Map<string, MediaLoadFailure>();
 const mediaLoadListeners = new Set<() => void>();
+const cacheResetListeners = new Set<() => void>();
+let cacheResetVersion = 0;
 
 let storeUnsubscribe: (() => void) | null = null;
 
@@ -255,6 +269,10 @@ export function disposeMediaCache(): void {
     mediaFailures.clear();
     notifyMediaLoadState();
   }
+  // 通知仍挂载的 useSlotTexture 重新 acquire：否则 loadDocument 清空缓存后，同 assetId 槽位
+  // 因 useEffect 依赖未变永远不会重新加载（同 id 素材永久黑屏）
+  cacheResetVersion += 1;
+  for (const fn of Array.from(cacheResetListeners)) fn();
 }
 
 /** 调试/自检用：查看当前缓存条目与引用计数 */
@@ -300,6 +318,18 @@ export function subscribeMediaLoadState(listener: () => void): () => void {
   return () => {
     mediaLoadListeners.delete(listener);
   };
+}
+
+/** 订阅缓存整体清空（disposeMediaCache），供已挂载 Hook 在 assetId 未变时重新 acquire */
+export function subscribeMediaCacheReset(listener: () => void): () => void {
+  cacheResetListeners.add(listener);
+  return () => {
+    cacheResetListeners.delete(listener);
+  };
+}
+
+export function getMediaCacheResetVersion(): number {
+  return cacheResetVersion;
 }
 
 /**
@@ -485,6 +515,13 @@ function clearIdleTimer(entry: CacheEntry): void {
   }
 }
 
+function clearScrubTimer(entry: CacheEntry): void {
+  if (entry.scrubTimer !== null) {
+    clearTimeout(entry.scrubTimer);
+    entry.scrubTimer = null;
+  }
+}
+
 function scheduleIdleEviction(entry: CacheEntry): void {
   clearIdleTimer(entry);
   entry.idleTimer = setTimeout(() => {
@@ -520,6 +557,9 @@ function ensureEntry(asset: MediaAsset): CacheEntry {
     video: null,
     videoCleanup: null,
     idleTimer: null,
+    scrubTimer: null,
+    lastScrubSeekAt: 0,
+    exportSeekActive: 0,
     generation: 0,
   };
   cache.set(asset.id, entry);
@@ -551,12 +591,14 @@ function releaseEntry(entry: CacheEntry): void {
   if (entry.video && !entry.video.paused) {
     entry.video.pause();
   }
+  clearScrubTimer(entry);
   scheduleIdleEviction(entry);
 }
 
 function destroyEntry(entry: CacheEntry): void {
   entry.generation += 1;
   clearIdleTimer(entry);
+  clearScrubTimer(entry);
 
   if (entry.cancelLoad) {
     const cancel = entry.cancelLoad;
@@ -827,14 +869,17 @@ function startVideoLoad(entry: CacheEntry, asset: MediaAsset): void {
 
     // 暂停/拖动/导出逐帧 seek 完成后，rVFC 不一定会为非播放态 video 回调；
     // 在 seeked 时补标 needsUpdate，确保新帧在下一帧 WebGL 渲染时必定上传。
-    const onSeeked = (): void => {
+    const markTextureDirty = (): void => {
       if (isAlive(entry, generation) && entry.texture === tex && video.readyState >= 2) {
         tex.needsUpdate = true;
       }
     };
-    video.addEventListener('seeked', onSeeked);
+    video.addEventListener('seeked', markTextureDirty);
+    // seeked 时若仍处于解码中（readyState<2），loadeddata 就绪后再补一次上传标记
+    video.addEventListener('loadeddata', markTextureDirty);
     entry.videoCleanup = () => {
-      video.removeEventListener('seeked', onSeeked);
+      video.removeEventListener('seeked', markTextureDirty);
+      video.removeEventListener('loadeddata', markTextureDirty);
     };
 
     const w = video.videoWidth || asset.width || 16;
@@ -947,7 +992,8 @@ export async function seekVideosForExport(time: number, timeoutMs = 3000): Promi
     const video = entry.video;
     if (!video || video.readyState < 1) continue;
 
-    // 导出必须确定性：先暂停，避免自由播放与逐帧抓帧抢画面
+    // 导出必须确定性：先暂停，清掉任何待触发的 scrub 尾随定时器，避免自由播放/拖拽抢占逐帧抓帧
+    clearScrubTimer(entry);
     if (!video.paused) video.pause();
 
     const rawTarget = computeSyncedVideoTime(time, video.duration);
@@ -959,9 +1005,28 @@ export async function seekVideosForExport(time: number, timeoutMs = 3000): Promi
       continue;
     }
 
-    const label =
-      useSceneStore.getState().assets.find((item) => item.id === entry.id)?.name ?? entry.id;
-    jobs.push(seekVideoEntryForExport(entry, video, target, label, timeoutMs));
+    const stateAtStart = useSceneStore.getState();
+    const label = stateAtStart.assets.find((item) => item.id === entry.id)?.name ?? entry.id;
+    // 仅真实导出（exporting=true）结束后才把迟到完成的 seek 拉回 store.playhead；
+    // 非导出态直接调用 seekVideosForExport（步进/单测）必须停留在指定 time，不被回拉。
+    const realignAfterExport = stateAtStart.exporting;
+    entry.exportSeekActive += 1;
+    jobs.push(
+      seekVideoEntryForExport(entry, video, target, label, timeoutMs).finally(() => {
+        entry.exportSeekActive = Math.max(0, entry.exportSeekActive - 1);
+        if (
+          entry.exportSeekActive === 0 &&
+          realignAfterExport &&
+          cache.get(entry.id) === entry &&
+          entry.video === video &&
+          !useSceneStore.getState().exporting
+        ) {
+          // 导出中途失败/取消时 Promise.all 提前 reject，晚完成的 seek 在 exporting=false 后才收尾：
+          // 此处补一次对齐，避免预览残留非 playhead 帧。
+          syncVideoEntry(entry, useSceneStore.getState(), true);
+        }
+      }),
+    );
   }
 
   if (jobs.length > 0) await Promise.all(jobs);
@@ -990,19 +1055,30 @@ async function seekVideoEntryForExport(
       const cleanup = (): void => {
         clearTimeout(timer);
         video.removeEventListener('seeked', onSeeked);
+        video.removeEventListener('loadeddata', onLoadedData);
         video.removeEventListener('error', onError);
       };
-      const onSeeked = (): void => {
+      const tryResolveDecoded = (): void => {
         if (settled) return;
-        settled = true;
-        cleanup();
         // 等待期间素材可能已被驱逐或重载，此时不应再写旧纹理
         if (isStale() || !entry.texture) {
+          settled = true;
+          cleanup();
           resolve('evicted');
           return;
         }
+        // seeked 事件本身不保证当前帧已解码到 HAVE_CURRENT_DATA；未就绪时继续等 loadeddata 或超时重试
+        if (video.seeking || video.readyState < 2) return;
+        settled = true;
+        cleanup();
         entry.texture.needsUpdate = true;
         resolve('ok');
+      };
+      const onSeeked = (): void => {
+        tryResolveDecoded();
+      };
+      const onLoadedData = (): void => {
+        tryResolveDecoded();
       };
       const onError = (): void => {
         if (settled) return;
@@ -1028,6 +1104,7 @@ async function seekVideoEntryForExport(
       }, timeoutMs);
 
       video.addEventListener('seeked', onSeeked);
+      video.addEventListener('loadeddata', onLoadedData);
       video.addEventListener('error', onError);
       try {
         video.currentTime = target;
@@ -1122,9 +1199,36 @@ function safePlay(video: HTMLVideoElement, debugLabel?: string): void {
   }
 }
 
+function scheduleScrubTrailingSeek(entry: CacheEntry, video: HTMLVideoElement, delayMs: number): void {
+  clearScrubTimer(entry);
+  entry.scrubTimer = setTimeout(() => {
+    entry.scrubTimer = null;
+    if (
+      cache.get(entry.id) !== entry ||
+      entry.video !== video ||
+      entry.refCount <= 0 ||
+      entry.exportSeekActive > 0 ||
+      video.readyState < 1
+    ) {
+      return;
+    }
+    const st = useSceneStore.getState();
+    if (st.timeline.playing || st.exporting) return;
+    const rawTarget = computeSyncedVideoTime(st.playhead, video.duration);
+    const target = rawTarget === 0 ? firstFrameNudgeFor(video.duration) : rawTarget;
+    if (Math.abs(video.currentTime - target) > SCRUB_SEEK_EPSILON) {
+      entry.lastScrubSeekAt = performance.now();
+      safeSeek(video, target);
+    }
+  }, delayMs);
+}
+
 function syncVideoEntry(entry: CacheEntry, state: SceneStoreState, forceSync: boolean): void {
   const video = entry.video;
   if (!video) return;
+
+  // 每次同步决策先清掉旧的 scrub 尾随定时器（下面按需重排单次尾随，保证松手后精确落帧且不残留）
+  clearScrubTimer(entry);
 
   // 现有的导出/空闲防自由播放机制（导出管线 setExporting(true) 触发 store 订阅走到这里）：
   // state.exporting 为 true、timeline 暂停或 refCount=0 时 shouldPlay=false，立即 pause 视频，不重新造并行播放控制。
@@ -1138,6 +1242,8 @@ function syncVideoEntry(entry: CacheEntry, state: SceneStoreState, forceSync: bo
 
   // HAVE_METADATA (1) 之前不允许 seek
   if (video.readyState < 1) return;
+  // 导出逐帧精确 seek 进行中：定位权归 seekVideosForExport，避免预览 playhead 抢占解码器
+  if (entry.exportSeekActive > 0) return;
 
   const rawTarget = computeSyncedVideoTime(state.playhead, video.duration);
   // 循环回绕到 0 时对齐到 1ms 安全落点，避免精确 0s seek 到首帧 PTS 之前出现黑帧
@@ -1153,10 +1259,21 @@ function syncVideoEntry(entry: CacheEntry, state: SceneStoreState, forceSync: bo
   }
 
   if (!state.timeline.playing) {
-    // 暂停 / 拖动时间轴：视频跟手 seek 到 playhead 对应帧
-    if (forceSync || Math.abs(video.currentTime - target) > SCRUB_SEEK_EPSILON) {
+    // 暂停 / 拖动时间轴：立即对齐（forceSync）或按节流间隔跟手 seek；
+    // 被节流跳过的帧安排一次尾随对齐，保证松手后落在精确 playhead 帧而非残留 ≤20ms 误差。
+    if (Math.abs(video.currentTime - target) <= SCRUB_SEEK_EPSILON) return;
+    const now = performance.now();
+    const elapsed = now - entry.lastScrubSeekAt;
+    if (forceSync || (!video.seeking && elapsed >= SCRUB_SEEK_INTERVAL_MS)) {
+      entry.lastScrubSeekAt = now;
       safeSeek(video, target);
+      return;
     }
+    scheduleScrubTrailingSeek(
+      entry,
+      video,
+      Math.max(SCRUB_TRAILING_MIN_DELAY_MS, SCRUB_SEEK_INTERVAL_MS - elapsed),
+    );
     return;
   }
 

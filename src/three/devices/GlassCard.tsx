@@ -7,6 +7,7 @@ import React from 'react';
 import * as THREE from 'three';
 import type { ModelDefinition, ModelRenderProps } from '@/types/scene';
 import {
+  SCREEN_LAYER_GAP,
   ScreenPlane,
   boolParam,
   createPillGeometry,
@@ -144,9 +145,9 @@ function GlassCardComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
               height={artH}
               radius={artR}
               texture={artworkTex}
-              brightness={0.32}
+              slot={slots.artwork}
               roughness={artworkRough}
-              position={[0, 0, thickness / 2 + 0.014]}
+              position={[0, 0, thickness / 2 + SCREEN_LAYER_GAP]}
             />
           )}
         </group>

@@ -36,13 +36,14 @@ let shortcutHandler: ((e: KeyboardEvent) => void) | null = null;
 function handleGlobalKeydown(e: KeyboardEvent): void {
   const st = useSceneStore.getState();
   const mod = e.metaKey || e.ctrlKey;
+  if (st.exporting && !(mod && e.key.toLowerCase() === 'e')) return;
 
   // Cmd/Ctrl+E 打开导出；Cmd/Ctrl+Shift+H 隐藏 HUD；Cmd/Ctrl+/ 帮助
   if (mod) {
     const key = e.key.toLowerCase();
     if (key === 'e' && !e.shiftKey && !e.altKey) {
       e.preventDefault();
-      if (!st.exporting) st.setUI({ exportDialogOpen: true });
+      st.setUI({ exportDialogOpen: true });
       return;
     }
     if (key === 'h' && e.shiftKey) {

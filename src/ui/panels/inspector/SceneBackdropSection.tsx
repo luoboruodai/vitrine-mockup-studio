@@ -4,8 +4,8 @@
 
 import { useMemo, useRef, useState } from 'react';
 import type React from 'react';
-import { LoaderCircle, Palette, Plus, Shuffle, Trash, Upload } from 'lucide-react';
-import type { BackdropMode, GradientType, MediaAsset } from '@/types/scene';
+import { Plus, Shuffle, Trash, Upload } from 'lucide-react';
+import type { BackdropMode, BackdropState, GradientStop, GradientType, MediaAsset } from '@/types/scene';
 import { uid, useSceneStore } from '@/store/sceneStore';
 import { getModel } from '@/three/registry';
 import { ColorField, IconButton, Section, Segmented, Slider } from '@/ui/kit';
@@ -22,6 +22,12 @@ const MODE_OPTIONS: { value: BackdropMode; label: string }[] = [
 const GRADIENT_TYPE_OPTIONS: { value: GradientType; label: string }[] = [
   { value: 'linear', label: '线性' },
   { value: 'radial', label: '径向' },
+];
+
+const SCHEME_OPTIONS: { id: SchemeId; label: string; hint: string }[] = [
+  { id: 'rich', label: '同色系', hint: '按取色来源生成同色系深浅渐变' },
+  { id: 'analogous', label: '邻近色', hint: '融合素材邻近色相生成渐变' },
+  { id: 'clay', label: '陶土底', hint: '带素材色倾向的暖灰陶土底渐变' },
 ];
 
 const CHECKER_BG =
@@ -312,18 +318,39 @@ function randomGalleryPalette(): { stops: [string, string]; angle: number } {
   };
 }
 
+function hexToRgb(hex: string): [number, number, number] | null {
+  const raw = hex.trim().replace(/^#/, '');
+  const full = raw.length === 3 ? raw.split('').map((c) => c + c).join('') : raw;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return null;
+  return [parseInt(full.slice(0, 2), 16), parseInt(full.slice(2, 4), 16), parseInt(full.slice(4, 6), 16)];
+}
+
+function mixHex(a: string, b: string, t: number): string {
+  const ca = hexToRgb(a);
+  const cb = hexToRgb(b);
+  if (!ca || !cb) return a || b;
+  const ch = (i: number) =>
+    Math.round(ca[i] + (cb[i] - ca[i]) * t)
+      .toString(16)
+      .padStart(2, '0');
+  return `#${ch(0)}${ch(1)}${ch(2)}`;
+}
+
 export function SceneBackdropSection(): React.JSX.Element {
   const backdrop = useSceneStore((s) => s.backdrop);
   const assets = useSceneStore((s) => s.assets);
   const objects = useSceneStore((s) => s.objects);
   const selectedObjectId = useSceneStore((s) => s.selectedObjectId);
   const activeSlot = useSceneStore((s) => s.activeSlot);
+  const showEnvBackground = useSceneStore((s) => s.environment.showAsBackground);
   const patchBackdrop = useSceneStore((s) => s.patchBackdrop);
+  const patchEnvironment = useSceneStore((s) => s.patchEnvironment);
   const addAssets = useSceneStore((s) => s.addAssets);
   const toast = useSceneStore((s) => s.toast);
 
   const [extracting, setExtracting] = useState(false);
   const paletteCacheRef = useRef<{ assetId: string; palette: SampledPalette } | null>(null);
+  const stopsListRef = useRef<HTMLDivElement | null>(null);
 
   const imageAssets = useMemo(() => assets.filter((a) => a.kind === 'image'), [assets]);
 
@@ -369,12 +396,19 @@ export function SceneBackdropSection(): React.JSX.Element {
       : `linear-gradient(${backdrop.gradientAngle}deg, ${stops})`;
   };
 
+  /** 修改背景视觉参数时同步退出「环境作背景」，否则 StageRig 跳过背景球导致调整看似无反应 */
+  const applyBackdropVisual = (patch: Partial<BackdropState>) => {
+    patchBackdrop(patch);
+    if (showEnvBackground) patchEnvironment({ showAsBackground: false });
+  };
+
   const applyStops = (stops: [string, string], angle?: number) => {
+    const sortedPrev = [...backdrop.gradientStops].sort((a, b) => a.position - b.position);
     const ids =
-      backdrop.gradientStops.length === 2
-        ? [backdrop.gradientStops[0].id, backdrop.gradientStops[1].id]
+      sortedPrev.length === 2
+        ? [sortedPrev[0].id, sortedPrev[1].id]
         : [uid('gs'), uid('gs')];
-    patchBackdrop({
+    applyBackdropVisual({
       mode: 'gradient',
       gradientType: 'linear',
       gradientAngle: angle ?? (backdrop.mode === 'gradient' ? backdrop.gradientAngle : 165),
@@ -413,14 +447,49 @@ export function SceneBackdropSection(): React.JSX.Element {
   const addStop = () => {
     if (backdrop.gradientStops.length >= 6) return;
     const sorted = [...backdrop.gradientStops].sort((a, b) => a.position - b.position);
-    const last = sorted[sorted.length - 1];
-    const prev = sorted[sorted.length - 2];
-    const position = last ? (prev ? (last.position + prev.position) / 2 : last.position / 2) : 0.5;
-    patchBackdrop({
-      gradientStops: [
-        ...backdrop.gradientStops,
-        { id: uid('gs'), color: last?.color ?? '#d8ff4a', position: Number(position.toFixed(2)) },
-      ],
+    // 插入当前最大间隙的中点并取两端混色，列表顺序与渐变顺序保持一致
+    let gapIdx = 0;
+    let maxGap = -1;
+    for (let i = 0; i < sorted.length - 1; i++) {
+      const gap = sorted[i + 1].position - sorted[i].position;
+      if (gap > maxGap) {
+        maxGap = gap;
+        gapIdx = i;
+      }
+    }
+    const a = sorted[gapIdx];
+    const b = sorted[gapIdx + 1];
+    const position =
+      a && b
+        ? Number(
+            (maxGap > 0.005 ? (a.position + b.position) / 2 : clamp(a.position + 0.01, 0, 1)).toFixed(2),
+          )
+        : 0.5;
+    const color = a && b ? mixHex(a.color, b.color, 0.5) : a?.color ?? '#d8ff4a';
+    const next: GradientStop[] = [...backdrop.gradientStops, { id: uid('gs'), color, position }];
+    next.sort((x, y) => x.position - y.position);
+    applyBackdropVisual({ gradientStops: next });
+  };
+
+  // 改位置时不重排数组：保持行 DOM 顺序稳定，指针捕获与键盘焦点都不丢失
+  const updateStop = (id: string, patch: Partial<GradientStop>) => {
+    applyBackdropVisual({
+      gradientStops: backdrop.gradientStops.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+    });
+  };
+
+  const removeStop = (id: string) => {
+    if (backdrop.gradientStops.length <= 2) return;
+    const idx = backdrop.gradientStops.findIndex((s) => s.id === id);
+    applyBackdropVisual({
+      gradientStops: backdrop.gradientStops.filter((s) => s.id !== id),
+    });
+    // 删除按钮随色标卸载，焦点移交到原位置色标的 HEX 输入框（不滚动画布面板）
+    requestAnimationFrame(() => {
+      const inputs = stopsListRef.current?.querySelectorAll<HTMLElement>('.af-colorfield__hex');
+      if (!inputs || inputs.length === 0) return;
+      const target = inputs[Math.min(Math.max(idx, 0), inputs.length - 1)];
+      target?.focus({ preventScroll: true });
     });
   };
 
@@ -430,7 +499,7 @@ export function SceneBackdropSection(): React.JSX.Element {
       const img = imported.find((a) => a.kind === 'image');
       if (imported.length > 0) addAssets(imported);
       if (img) {
-        patchBackdrop({ mode: 'image', imageAssetId: img.id });
+        applyBackdropVisual({ mode: 'image', imageAssetId: img.id });
         toast(`已设为背景图：${img.name}`, 'success');
       } else if (imported.length > 0) {
         toast('背景仅支持图片文件', 'error');
@@ -445,7 +514,7 @@ export function SceneBackdropSection(): React.JSX.Element {
 
   return (
     <Section title="背景" defaultOpen>
-      {/* 实时预览条 */}
+      {/* 实时预览条（模糊仅对图片背景生效，与 BackdropDome 一致） */}
       <div
         style={{
           height: 38,
@@ -454,112 +523,28 @@ export function SceneBackdropSection(): React.JSX.Element {
           background: previewCss(),
           marginBottom: 8,
           opacity: backdrop.opacity,
-          filter: backdrop.blur > 0 ? `blur(${Math.min(backdrop.blur, 4)}px)` : undefined,
+          filter:
+            backdrop.mode === 'image' && backdrop.blur > 0
+              ? `blur(${Math.min(backdrop.blur, 4)}px)`
+              : undefined,
         }}
       />
 
       <Segmented
         size="sm"
         value={backdrop.mode}
+        ariaLabel="背景模式"
         options={MODE_OPTIONS}
-        onChange={(mode) => patchBackdrop({ mode })}
+        onChange={(mode) => applyBackdropVisual({ mode })}
       />
 
       <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {/* 素材取色 + 画廊安全随机配色 */}
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 8,
-            paddingBottom: 8,
-            borderBottom: '1px solid var(--af-line)',
-          }}
-        >
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-            <button
-              type="button"
-              className="af-btn af-btn--ghost af-btn--sm"
-              disabled={extracting || !sourceAsset}
-              onClick={() => void handleScheme('rich')}
-              title={
-                sourceAsset
-                  ? `从「${sourceAsset.name}」提取主色生成渐变背景`
-                  : '请先在样机槽位或素材库放入图片，即可提取主色'
-              }
-              style={{ width: '100%', padding: '0 8px' }}
-            >
-              {extracting ? (
-                <LoaderCircle size={13} style={{ animation: 'af-spin 0.9s linear infinite' }} />
-              ) : (
-                <Palette size={13} />
-              )}
-              <span>从素材取色</span>
-            </button>
-            <button
-              type="button"
-              className="af-btn af-btn--ghost af-btn--sm"
-              disabled={extracting}
-              onClick={handleGalleryRandom}
-              title="随机生成一组低冲突、适合画廊陈列的背景配色"
-              style={{ width: '100%', padding: '0 8px' }}
-            >
-              <Shuffle size={13} />
-              <span>随机配色</span>
-            </button>
-          </div>
-
-          <div
-            role="group"
-            aria-label="取色配色方式"
-            style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 4 }}
-          >
-            {(
-              [
-                { id: 'rich', label: '同色系', hint: '同色系深浅：从素材主色生成深色画廊渐变' },
-                { id: 'analogous', label: '邻近色', hint: '邻近色渐变：融合素材前两位邻近色相' },
-                { id: 'clay', label: '陶土底', hint: '陶土中性底：带一点素材色倾向的暖灰泥浅色渐变' },
-              ] as const
-            ).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className="af-pill"
-                disabled={extracting || !sourceAsset}
-                title={item.hint}
-                onClick={() => void handleScheme(item.id)}
-                style={{
-                  height: 24,
-                  padding: '0 4px',
-                  fontSize: 'var(--af-text-2xs)',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-
-          <div
-            style={{
-              fontSize: 'var(--af-text-2xs)',
-              color: 'var(--af-text-dim)',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-            title={sourceAsset ? sourceAsset.name : undefined}
-          >
-            {sourceAsset ? `取色来源：${sourceAsset.name}` : '放入素材后，可按当前槽位/样机画面提取主色'}
-          </div>
-        </div>
-
         {backdrop.mode === 'color' && (
           <ColorField
             label="背景颜色"
             value={backdrop.color}
             presets={COLOR_PRESETS}
-            onChange={(color) => patchBackdrop({ color })}
+            onChange={(color) => applyBackdropVisual({ color })}
           />
         )}
 
@@ -568,8 +553,9 @@ export function SceneBackdropSection(): React.JSX.Element {
             <Segmented
               size="sm"
               value={backdrop.gradientType}
+              ariaLabel="渐变类型"
               options={GRADIENT_TYPE_OPTIONS}
-              onChange={(gradientType) => patchBackdrop({ gradientType })}
+              onChange={(gradientType) => applyBackdropVisual({ gradientType })}
             />
             <Slider
               label="渐变角度"
@@ -579,7 +565,7 @@ export function SceneBackdropSection(): React.JSX.Element {
               step={1}
               unit="°"
               disabled={backdrop.gradientType === 'radial'}
-              onChange={(gradientAngle) => patchBackdrop({ gradientAngle })}
+              onChange={(gradientAngle) => applyBackdropVisual({ gradientAngle })}
             />
             <div className="af-row" style={{ justifyContent: 'space-between', marginTop: 4 }}>
               <span className="af-label" style={{ fontVariantNumeric: 'tabular-nums' }}>
@@ -593,62 +579,94 @@ export function SceneBackdropSection(): React.JSX.Element {
                 <Plus size={13} />
               </IconButton>
             </div>
-            {backdrop.gradientStops.map((stop, index) => (
+            <div ref={stopsListRef} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {backdrop.gradientStops.map((stop, index) => (
+                <div
+                  key={stop.id}
+                  style={{
+                    paddingTop: index > 0 ? 8 : 0,
+                    borderTop: index > 0 ? '1px solid var(--af-line)' : undefined,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 4,
+                  }}
+                >
+                  <ColorField
+                    label={`色标 ${index + 1}`}
+                    value={stop.color}
+                    presets={[]}
+                    onChange={(color) => updateStop(stop.id, { color })}
+                    right={
+                      <IconButton
+                        title={minStops ? '渐变至少保留 2 个色标' : `删除色标 ${index + 1}`}
+                        disabled={minStops}
+                        onClick={() => removeStop(stop.id)}
+                      >
+                        <Trash size={12} />
+                      </IconButton>
+                    }
+                  />
+                  <Slider
+                    label="色标位置"
+                    value={stop.position}
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    editScale={100}
+                    format={(v) => `${Math.round(v * 100)}%`}
+                    onChange={(position) => updateStop(stop.id, { position })}
+                  />
+                </div>
+              ))}
+            </div>
+
+            {/* 渐变配色：单行三组取色方案 + 随机配色，来源放进 tooltip 不常驻占行 */}
+            <div
+              role="group"
+              aria-label="渐变配色"
+              title={
+                sourceAsset
+                  ? `取色来源：${sourceAsset.name}`
+                  : '放入图片素材后可提取主色生成渐变'
+              }
+              style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 4 }}
+            >
               <div
-                key={stop.id}
                 style={{
-                  paddingTop: index > 0 ? 8 : 0,
-                  borderTop: index > 0 ? '1px solid var(--af-line)' : undefined,
-                  display: 'flex',
-                  flexDirection: 'column',
+                  flex: 1,
+                  minWidth: 0,
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
                   gap: 4,
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <ColorField
-                      label="色标颜色"
-                      value={stop.color}
-                      presets={[]}
-                      onChange={(color) =>
-                        patchBackdrop({
-                          gradientStops: backdrop.gradientStops.map((s) =>
-                            s.id === stop.id ? { ...s, color } : s,
-                          ),
-                        })
-                      }
-                    />
-                  </div>
-                  <IconButton
-                    title={minStops ? '渐变至少保留 2 个色标' : '删除色标'}
-                    disabled={minStops}
-                    onClick={() => {
-                      if (backdrop.gradientStops.length <= 2) return;
-                      patchBackdrop({
-                        gradientStops: backdrop.gradientStops.filter((s) => s.id !== stop.id),
-                      });
+                {SCHEME_OPTIONS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="af-pill"
+                    disabled={extracting || !sourceAsset}
+                    title={sourceAsset ? item.hint : '请先在样机或素材库放入图片素材'}
+                    onClick={() => void handleScheme(item.id)}
+                    style={{
+                      height: 28,
+                      padding: '0 4px',
+                      fontSize: 'var(--af-text-xs)',
+                      whiteSpace: 'nowrap',
                     }}
                   >
-                    <Trash size={12} />
-                  </IconButton>
-                </div>
-                <Slider
-                  label="色标位置"
-                  value={stop.position}
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  format={(v) => `${Math.round(v * 100)}%`}
-                  onChange={(position) =>
-                    patchBackdrop({
-                      gradientStops: backdrop.gradientStops.map((s) =>
-                        s.id === stop.id ? { ...s, position } : s,
-                      ),
-                    })
-                  }
-                />
+                    {item.label}
+                  </button>
+                ))}
               </div>
-            ))}
+              <IconButton
+                title="随机配色（低饱和画廊色）"
+                disabled={extracting}
+                onClick={handleGalleryRandom}
+              >
+                <Shuffle size={13} />
+              </IconButton>
+            </div>
           </>
         )}
 
@@ -667,7 +685,7 @@ export function SceneBackdropSection(): React.JSX.Element {
                     className={a.id === backdrop.imageAssetId ? 'af-card af-card--selected' : 'af-card'}
                     aria-pressed={a.id === backdrop.imageAssetId}
                     title={a.name}
-                    onClick={() => patchBackdrop({ imageAssetId: a.id })}
+                    onClick={() => applyBackdropVisual({ imageAssetId: a.id })}
                     style={{
                       cursor: 'pointer',
                       padding: 2,
@@ -700,29 +718,36 @@ export function SceneBackdropSection(): React.JSX.Element {
 
         {backdrop.mode === 'transparent' && (
           <div style={{ fontSize: 'var(--af-text-xs)', color: 'var(--af-text-dim)', lineHeight: 1.5 }}>
-            画布将以棋盘格显示透明区域。导出时选择 PNG / WebP 图片或透明 WebM 视频即可保留透明通道。
+            导出 PNG / WebP / 透明 WebM 可保留透明底
           </div>
         )}
 
         {backdrop.mode !== 'transparent' && (
           <>
-            <Slider
-              label="背景模糊"
-              value={backdrop.blur}
-              min={0}
-              max={40}
-              step={0.5}
-              unit="px"
-              onChange={(blur) => patchBackdrop({ blur })}
-            />
+            <div
+              title={backdrop.mode !== 'image' ? '图片背景支持模糊' : undefined}
+              style={{ display: 'flex', flexDirection: 'column' }}
+            >
+              <Slider
+                label="背景模糊"
+                value={backdrop.blur}
+                min={0}
+                max={20}
+                step={0.5}
+                unit="px"
+                disabled={backdrop.mode !== 'image'}
+                onChange={(blur) => applyBackdropVisual({ blur })}
+              />
+            </div>
             <Slider
               label="背景不透明度"
               value={backdrop.opacity}
               min={0}
               max={1}
               step={0.01}
+              editScale={100}
               format={(v) => `${Math.round(v * 100)}%`}
-              onChange={(opacity) => patchBackdrop({ opacity })}
+              onChange={(opacity) => applyBackdropVisual({ opacity })}
             />
           </>
         )}

@@ -8,7 +8,7 @@
  * - `renderFrameAt(time)`：导出时暂停播放、精确套用某时刻姿态、强制渲染并等待两帧提交
  */
 
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import type { EffectComposer as EffectComposerImpl } from 'postprocessing';
 import { evaluateAt, type EvaluatedPose } from '@/anim';
 import { useSceneStore } from '@/store/sceneStore';
@@ -62,6 +62,8 @@ export function getRenderContext(): StageRenderContext | null {
 /** 内部：PostFX 注入 EffectComposer，使逐帧导出与实时预览走同一条后期链 */
 export function registerComposer(composer: EffectComposerImpl | null): () => void {
   activeComposer = composer;
+  composerSyncedWidth = -1;
+  composerSyncedHeight = -1;
   return () => {
     if (activeComposer === composer) activeComposer = null;
   };
@@ -116,12 +118,29 @@ function nextAnimationFrame(): Promise<void> {
   });
 }
 
+const composerSizeScratch = new THREE.Vector2();
+const drawingBufferSizeScratch = new THREE.Vector2();
+let composerSyncedWidth = -1;
+let composerSyncedHeight = -1;
+
 function renderCurrentContext(): void {
   const ctx = renderContext;
   if (!ctx) return;
   if (activeComposer) {
     // EffectComposer 的 RenderPass 内部即调用 gl.render(scene, camera)，
     // 直接走 composer 可避免把整场景重复渲染两遍，且保证导出画面含后期。
+    // 仅在 drawingBuffer 像素尺寸变化时同步 composer 缓冲（postprocessing 内部按 drawingBufferSize 分配），
+    // 既避免导出切换 DPR 后首帧用旧 buffer，也避免逐帧导出每帧反复执行全部 pass.setSize。
+    ctx.gl.getDrawingBufferSize(drawingBufferSizeScratch);
+    if (
+      drawingBufferSizeScratch.x !== composerSyncedWidth ||
+      drawingBufferSizeScratch.y !== composerSyncedHeight
+    ) {
+      ctx.gl.getSize(composerSizeScratch);
+      activeComposer.setSize(composerSizeScratch.width, composerSizeScratch.height, false);
+      composerSyncedWidth = drawingBufferSizeScratch.x;
+      composerSyncedHeight = drawingBufferSizeScratch.y;
+    }
     activeComposer.render(0);
   } else {
     ctx.gl.render(ctx.scene, ctx.camera);

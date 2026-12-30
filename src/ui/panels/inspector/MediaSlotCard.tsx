@@ -493,6 +493,7 @@ export function MediaSlotCard({
                 min={0}
                 max={1}
                 step={0.01}
+                editScale={100}
                 format={(v) => `${Math.round(v * 100)}%`}
                 onChange={(opacity) => patch({ opacity })}
               />

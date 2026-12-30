@@ -8,8 +8,10 @@
  * - 图片：返回 base.clone() 轻量视图。Three.js r187 的克隆纹理共享同一个 Source 与底层
  *   WebGLTexture（内部按 usedTimes 引用计数），不额外占用显存，却拥有独立的
  *   offset / repeat / center / rotation，避免同一张图放进不同宽高比的多个槽位时互相覆盖 UV。
- * - 视频：直接复用缓存中的 VideoTexture，避免每个克隆各自注册 requestVideoFrameCallback
- *   导致同一帧被重复上传 GPU。因此同一视频素材若同时放进多个槽位，将共享同一套 UV 变换。
+ * - 视频：返回不自带 rVFC 的 UV 视图（共享同一 Source 与底层 WebGLTexture），同样拥有独立 UV。
+ *   不用 VideoTexture.clone()（它会在同一 <video> 上再注册 rVFC 并各自标脏，导致一帧重复上传 GPU）；
+ *   视图仅在基础纹理的 source.version 推进时同步自身 version，像素上传由 WebGLTextures 按
+ *   source.version 去重：多槽各自裁切/缩放互不影响，且每帧仍只上传一次 GPU。
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
@@ -18,7 +20,9 @@ import type { MediaAsset, MediaPlacement } from '@/types/scene';
 import { applyPlacementToTexture } from './placement';
 import {
   acquireMediaTexture,
+  getMediaCacheResetVersion,
   getMediaTextureSnapshot,
+  subscribeMediaCacheReset,
   subscribeMediaTexture,
 } from './textureCache';
 
@@ -28,6 +32,40 @@ const noopUnsubscribe = (): void => {};
 
 function isVideoTexture(tex: THREE.Texture): tex is THREE.VideoTexture {
   return (tex as Partial<THREE.VideoTexture>).isVideoTexture === true;
+}
+
+type VideoUvView = THREE.Texture & { isVideoTexture: boolean; update: () => void };
+
+/** 非 rVFC 回退时按同一同步渲染批次去重 base.update()，避免 N 个视图在一帧内推高 N 次 source.version */
+const nonRvfcTouchedBases = new WeakSet<THREE.VideoTexture>();
+
+function createVideoUvView(base: THREE.VideoTexture): THREE.Texture {
+  const view = new THREE.Texture(base.image) as VideoUvView;
+  view.copy(base);
+  view.name = base.name;
+  view.isVideoTexture = true;
+
+  const video = base.image as HTMLVideoElement | null;
+  const hasRvfc = Boolean(video && 'requestVideoFrameCallback' in video);
+  const mutableView = view as unknown as { version: number };
+  let lastSourceVersion = view.source.version;
+
+  view.update = () => {
+    // 非 rVFC 环境回退：同一同步渲染批次内只让基础 VideoTexture 标脏一次（推进一次 source.version）
+    if (!hasRvfc && !nonRvfcTouchedBases.has(base)) {
+      nonRvfcTouchedBases.add(base);
+      queueMicrotask(() => nonRvfcTouchedBases.delete(base));
+      base.update();
+    }
+    const sv = view.source.version;
+    if (sv !== lastSourceVersion) {
+      lastSourceVersion = sv;
+      // 直接递增本视图 version（不经过 needsUpdate setter），避免再次推高 source.version 触发重复像素上传
+      mutableView.version += 1;
+    }
+  };
+
+  return view;
 }
 
 /**
@@ -59,6 +97,12 @@ export function useSlotTexture(
   const getSnapshot = useCallback(() => getMediaTextureSnapshot(assetId), [assetId]);
 
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  // disposeMediaCache（如 loadDocument / resetScene 清空缓存）后，即使 assetId/url/kind 未变也需重新 acquire
+  const cacheResetVersion = useSyncExternalStore(
+    subscribeMediaCacheReset,
+    getMediaCacheResetVersion,
+    getMediaCacheResetVersion,
+  );
 
   // 引用计数：挂载时 acquire，卸载或更换素材时 release。
   // 若卸载时图片/视频仍在加载中，缓存池会立即中断该加载，杜绝内存泄漏。
@@ -74,15 +118,15 @@ export function useSlotTexture(
       duration: asset?.duration,
       sizeBytes: asset?.sizeBytes,
     });
-    // 仅在素材身份（id / url / kind）变化时重新 acquire，避免 Immer 新对象引用造成抖动
+    // 仅在素材身份（id / url / kind）或缓存整体重置时重新 acquire，避免 Immer 新对象引用造成抖动
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [assetId, assetUrl, assetKind]);
+  }, [assetId, assetUrl, assetKind, cacheResetVersion]);
 
   const baseTexture = snapshot.status === 'ready' ? snapshot.texture : null;
 
   const texture = useMemo<THREE.Texture | null>(() => {
     if (!baseTexture) return null;
-    if (isVideoTexture(baseTexture)) return baseTexture;
+    if (isVideoTexture(baseTexture)) return createVideoUvView(baseTexture);
     const view = baseTexture.clone();
     view.name = baseTexture.name;
     return view;

@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import type { ModelDefinition, ModelRenderProps } from '@/types/scene';
 import {
   CameraLens,
+  SCREEN_LAYER_GAP,
   ScreenPlane,
   boolParam,
   colorParam,
@@ -35,6 +36,10 @@ const INNER_W = 7.12;
 const INNER_H = 15.2;
 const OUTER_W = 6.95;
 const OUTER_H = (OUTER_W * 19.5) / 9; // 15.058 cm，9:19.5
+
+const BEZEL_D = 0.04;
+const BEZEL_FRONT_Z = D / 2 + 0.015;
+const SCREEN_Z = BEZEL_FRONT_Z + SCREEN_LAYER_GAP;
 
 const BODY_COLORS: Record<string, string> = {
   obsidian: '#26272c',
@@ -88,11 +93,11 @@ function PhoneDuoComponent({ params, slots }: ModelRenderProps): React.JSX.Eleme
     [],
   );
   const wingBezelGeom = useDisposable(
-    () => createSlabGeometry(HALF_W - 0.16, H - 0.18, 0.04, 0.8, 0.008, 16, 1),
+    () => createSlabGeometry(HALF_W - 0.16, H - 0.18, BEZEL_D, 0.8, 0.008, 16, 1),
     [],
   );
   const wingBackGeom = useDisposable(
-    () => createSlabGeometry(HALF_W - 0.18, H - 0.2, 0.04, 0.8, 0.008, 16, 1),
+    () => createSlabGeometry(HALF_W - 0.18, H - 0.2, BEZEL_D, 0.8, 0.008, 16, 1),
     [],
   );
 
@@ -135,12 +140,12 @@ function PhoneDuoComponent({ params, slots }: ModelRenderProps): React.JSX.Eleme
           <mesh
             geometry={wingBezelGeom}
             material={bezelMat}
-            position={[0, 0, D / 2 - 0.005]}
+            position={[0, 0, BEZEL_FRONT_Z - BEZEL_D / 2]}
           />
           <mesh
             geometry={wingBackGeom}
             material={backGlassMat}
-            position={[0, 0, -(D / 2 - 0.005)]}
+            position={[0, 0, -(BEZEL_FRONT_Z - BEZEL_D / 2)]}
             castShadow
             receiveShadow
           />
@@ -150,11 +155,12 @@ function PhoneDuoComponent({ params, slots }: ModelRenderProps): React.JSX.Eleme
             height={INNER_H}
             radius={0.55}
             texture={innerTex}
+            slot={slots.innerScreen}
             brightness={screenBrightness}
             roughness={innerRough}
             uMin={0}
             uMax={0.5}
-            position={[0.02, 0, D / 2 + 0.018]}
+            position={[0.02, 0, SCREEN_Z]}
           />
           {/* 背部竖排三摄模组 */}
           <group position={[-1.85, 4.4, -D / 2]}>
@@ -193,12 +199,12 @@ function PhoneDuoComponent({ params, slots }: ModelRenderProps): React.JSX.Eleme
           <mesh
             geometry={wingBezelGeom}
             material={bezelMat}
-            position={[0, 0, D / 2 - 0.005]}
+            position={[0, 0, BEZEL_FRONT_Z - BEZEL_D / 2]}
           />
           <mesh
             geometry={wingBackGeom}
             material={bezelMat}
-            position={[0, 0, -(D / 2 - 0.005)]}
+            position={[0, 0, -(BEZEL_FRONT_Z - BEZEL_D / 2)]}
             castShadow
             receiveShadow
           />
@@ -208,18 +214,19 @@ function PhoneDuoComponent({ params, slots }: ModelRenderProps): React.JSX.Eleme
             height={INNER_H}
             radius={0.55}
             texture={innerTex}
+            slot={slots.innerScreen}
             brightness={screenBrightness}
             roughness={innerRough}
             uMin={0.5}
             uMax={1}
-            position={[-0.02, 0, D / 2 + 0.018]}
+            position={[-0.02, 0, SCREEN_Z]}
           />
           {/* 内屏右上角前摄挖孔 */}
           <mesh
             geometry={detailGeoms[5]}
             material={darkMat}
             rotation={[Math.PI / 2, 0, 0]}
-            position={[2.55, INNER_H / 2 - 0.48, D / 2 + 0.026]}
+            position={[2.55, INNER_H / 2 - 0.48, SCREEN_Z + 0.01]}
           />
           {/* 外屏（位于右翼背面，绕 Y 旋转 180° 使从背面正视时左→右为 u: 0→1，无镜像） */}
           <ScreenPlane
@@ -227,17 +234,18 @@ function PhoneDuoComponent({ params, slots }: ModelRenderProps): React.JSX.Eleme
             height={OUTER_H}
             radius={0.78}
             texture={outerTex}
+            slot={slots.outerScreen}
             brightness={screenBrightness}
             roughness={outerRough}
-            position={[0, 0, -(D / 2 + 0.018)]}
+            position={[0, 0, -SCREEN_Z]}
             rotation={[0, Math.PI, 0]}
           />
-          {/* 外屏前摄挖孔 */}
+          {/* 外屏前摄挖孔（沿 -Z 朝外凸出，位于外屏前方） */}
           <mesh
             geometry={detailGeoms[5]}
             material={darkMat}
             rotation={[Math.PI / 2, 0, 0]}
-            position={[0, OUTER_H / 2 - 0.52, -(D / 2 + 0.026)]}
+            position={[0, OUTER_H / 2 - 0.52, -(SCREEN_Z + 0.01)]}
           />
           {/* 外侧电源键与音量键 */}
           <mesh

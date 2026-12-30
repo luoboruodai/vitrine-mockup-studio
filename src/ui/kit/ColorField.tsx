@@ -1,5 +1,6 @@
-import { useEffect, useId, useState, type JSX } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode, type JSX } from 'react';
 import { clsx } from 'clsx';
+import { Tooltip } from './Tooltip';
 
 export interface SwatchPreset {
   name: string;
@@ -27,6 +28,8 @@ export interface ColorFieldProps {
   presets?: string[];
   disabled?: boolean;
   className?: string;
+  /** 行尾附加操作（如色标删除按钮），与色板/HEX 同组右对齐，不挤压标签宽度 */
+  right?: ReactNode;
 }
 
 /** 归一化 #rgb / rgb / #rrggbb / rrggbb → #rrggbb（小写），非法返回 null */
@@ -50,6 +53,10 @@ function swatchName(hex: string): string {
   return hit ? `${hit.name} ${hex.toUpperCase()}` : hex.toUpperCase();
 }
 
+function isLabelTruncated(el: HTMLElement): boolean {
+  return el.scrollWidth > el.clientWidth + 1;
+}
+
 export function ColorField({
   label,
   value,
@@ -57,36 +64,62 @@ export function ColorField({
   presets = [...DEFAULT_COLOR_PRESETS],
   disabled = false,
   className,
+  right,
 }: ColorFieldProps): JSX.Element {
   const labelId = useId();
   const normalized = normalizeHex(value) ?? value;
   const [hexDraft, setHexDraft] = useState(value);
   const [hexFocused, setHexFocused] = useState(false);
 
+  // 通过 ref 读写最新草稿与原值，避免失焦提交时闭包读到旧草稿或重复提交
+  const draftRef = useRef(hexDraft);
+  const valueRef = useRef(value);
+  valueRef.current = value;
+
+  const updateDraft = (nextDraft: string): void => {
+    draftRef.current = nextDraft;
+    setHexDraft(nextDraft);
+  };
+
   useEffect(() => {
-    if (!hexFocused) setHexDraft(value);
+    if (!hexFocused) updateDraft(value);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, hexFocused]);
 
   const commitHex = (): void => {
-    const next = normalizeHex(hexDraft);
-    if (next && next !== normalizeHex(value)) onChange(next);
-    else setHexDraft(value);
+    const currentValue = valueRef.current;
+    const next = normalizeHex(draftRef.current);
+    if (!next) {
+      updateDraft(currentValue);
+      return;
+    }
+    updateDraft(next);
+    if (next !== normalizeHex(currentValue)) {
+      // 先同步 ref，保证 Enter 提交后紧跟的 blur 不会重复提交同一值
+      valueRef.current = next;
+      onChange(next);
+    }
   };
+
+  const draftColor = normalizeHex(hexDraft);
+  const previewColor = draftColor ?? toNativeColor(value);
 
   return (
     <div
       className={clsx('af-colorfield', className)}
       data-disabled={disabled ? 'true' : 'false'}
     >
-      <div className="af-row">
-        <span className="af-label" id={labelId}>
-          {label}
-        </span>
+      <div className="af-row af-colorfield__row">
+        <Tooltip content={label} isTruncated={isLabelTruncated}>
+          <span className="af-label af-colorfield__label" id={labelId}>
+            {label}
+          </span>
+        </Tooltip>
         <div className="af-colorfield__controls">
           <span
             className="af-swatch"
-            style={{ ['--af-swatch-color' as string]: normalized }}
-            title={`${label}：${normalized}`}
+            style={{ ['--af-swatch-color' as string]: previewColor }}
+            title={`${label}：${(draftColor ?? normalized).toUpperCase()}`}
           >
             <input
               type="color"
@@ -94,19 +127,25 @@ export function ColorField({
               aria-labelledby={labelId}
               disabled={disabled}
               value={toNativeColor(value)}
-              onChange={(e) => onChange(e.target.value)}
+              onChange={(e) => {
+                const next = normalizeHex(e.target.value) ?? e.target.value;
+                updateDraft(next);
+                onChange(next);
+              }}
             />
           </span>
           <input
             type="text"
             className="af-input af-colorfield__hex"
             aria-label={`${label} HEX 色值`}
+            autoComplete="off"
             spellCheck={false}
             disabled={disabled}
             value={hexDraft}
-            maxLength={9}
+            maxLength={7}
             onFocus={(e) => {
               setHexFocused(true);
+              updateDraft(valueRef.current);
               e.currentTarget.select();
             }}
             onBlur={() => {
@@ -114,22 +153,21 @@ export function ColorField({
               commitHex();
             }}
             onChange={(e) => {
-              setHexDraft(e.target.value);
-              const next = normalizeHex(e.target.value);
-              if (next && e.target.value.trim().replace(/^#/, '').length === 6) onChange(next);
+              updateDraft(e.target.value);
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
                 commitHex();
-                e.currentTarget.blur();
               } else if (e.key === 'Escape') {
+                // 还原草稿但不 blur，键盘焦点留在当前色值输入框
                 e.preventDefault();
-                setHexDraft(value);
-                e.currentTarget.blur();
+                e.stopPropagation();
+                updateDraft(valueRef.current);
               }
             }}
           />
+          {right}
         </div>
       </div>
       {presets.length > 0 && (
@@ -147,7 +185,10 @@ export function ColorField({
                 aria-label={swatchName(np)}
                 aria-pressed={active}
                 disabled={disabled}
-                onClick={() => onChange(np)}
+                onClick={() => {
+                  updateDraft(np);
+                  onChange(np);
+                }}
               />
             );
           })}

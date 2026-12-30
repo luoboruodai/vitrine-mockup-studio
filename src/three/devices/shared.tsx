@@ -20,6 +20,9 @@ import {
 } from '@/three/materials';
 import type { ParamBag, ResolvedSlot } from '@/types/scene';
 
+/** 屏幕面与其下方边框/盖板正面之间的最小真实几何间距（cm），远大于 24-bit 深度量化步长 */
+export const SCREEN_LAYER_GAP = 0.025;
+
 export const deg = THREE.MathUtils.degToRad;
 
 // ───────────────────────── 参数读取（严格收窄，无 any） ─────────────────────────
@@ -134,23 +137,18 @@ export function usePreset(id: MaterialPresetId, opts: MaterialOptions = {}): THR
   );
 }
 
-/** 调用 S02 屏幕自发光材质并托管 dispose */
+/** 调用 S02 屏幕自发光材质并托管 dispose（placement.opacity 与 roughness 一并进入材质参数） */
 export function useScreenMat(
   map: THREE.Texture | null,
   emissiveIntensity = 1,
   roughness?: number,
+  opacity = 1,
+  emissive = true,
 ): THREE.MeshPhysicalMaterial {
-  const mat = useDisposable(
-    () => createScreenMaterial(map, emissiveIntensity),
-    [map, emissiveIntensity],
+  return useDisposable(
+    () => createScreenMaterial(map, emissiveIntensity, { roughness, opacity, emissive }),
+    [map, emissiveIntensity, roughness, opacity, emissive],
   );
-  useEffect(() => {
-    if (typeof roughness === 'number' && mat.roughness !== roughness) {
-      mat.roughness = roughness;
-      mat.needsUpdate = true;
-    }
-  }, [mat, roughness]);
-  return mat;
 }
 
 /** 精细控制的 MeshPhysicalMaterial（用于毛玻璃、蓝宝石镜片等） */
@@ -170,7 +168,7 @@ export function useStandardMaterial(
 
 // ───────────────────────── 几何体构建 ─────────────────────────
 
-/** 以原点为中心的圆角矩形 Shape（严格逆时针 CCW，正面法线 +Z） */
+/** 以原点为中心的圆角矩形 Shape（严格逆时针 CCW，四角圆心精确，轮廓无自交） */
 export function roundedRectShape(width: number, height: number, radius: number): THREE.Shape {
   const w = Math.max(0.001, width);
   const h = Math.max(0.001, height);
@@ -195,6 +193,7 @@ export function roundedRectShape(width: number, height: number, radius: number):
   shape.absarc(x + r, y + h - r, r, Math.PI / 2, Math.PI, false);
   shape.lineTo(x, y + r);
   shape.absarc(x + r, y + r, r, Math.PI, Math.PI * 1.5, false);
+  shape.closePath();
   return shape;
 }
 
@@ -223,8 +222,8 @@ export function createScreenGeometry(
   const uSpan = uMax - uMin;
   const vSpan = vMax - vMin;
   for (let i = 0; i < pos.count; i++) {
-    const nx = (pos.getX(i) + hw) / width;
-    const ny = (pos.getY(i) + hh) / height;
+    const nx = Math.min(1, Math.max(0, (pos.getX(i) + hw) / width));
+    const ny = Math.min(1, Math.max(0, (pos.getY(i) + hh) / height));
     uv.setXY(i, uMin + nx * uSpan, vMin + ny * vSpan);
   }
   uv.needsUpdate = true;
@@ -289,6 +288,12 @@ export interface ScreenPlaneProps {
   height: number;
   radius: number;
   texture: THREE.Texture | null;
+  /** 对应槽位：自动接线 placement.opacity 与 spec.emissive */
+  slot?: ResolvedSlot;
+  /** 显式覆盖不透明度（优先于 slot.placement.opacity） */
+  opacity?: number;
+  /** 显式覆盖是否自发光（优先于 slot.spec.emissive） */
+  emissive?: boolean;
   brightness?: number;
   roughness?: number;
   uMin?: number;
@@ -306,6 +311,9 @@ export function ScreenPlane({
   height,
   radius,
   texture,
+  slot,
+  opacity,
+  emissive,
   brightness = 1,
   roughness = 0.14,
   uMin = 0,
@@ -320,7 +328,10 @@ export function ScreenPlane({
     () => createScreenGeometry(width, height, radius, curveSegments, uMin, uMax, vMin, vMax),
     [width, height, radius, curveSegments, uMin, uMax, vMin, vMax],
   );
-  const material = useScreenMat(texture, brightness, roughness);
+  const rawOpacity = opacity ?? slot?.placement?.opacity ?? 1;
+  const alpha = Number.isFinite(rawOpacity) ? Math.min(1, Math.max(0, rawOpacity)) : 1;
+  const useEmissive = emissive ?? slot?.spec.emissive ?? true;
+  const material = useScreenMat(texture, brightness, roughness, alpha, useEmissive);
   return (
     <mesh
       geometry={geometry}

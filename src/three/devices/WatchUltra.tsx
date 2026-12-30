@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { ModelDefinition, ModelRenderProps } from '@/types/scene';
 import {
+  SCREEN_LAYER_GAP,
   ScreenPlane,
   colorParam,
   createPillGeometry,
@@ -30,6 +31,10 @@ const CASE_D = 1.4;
 const FACE_W = 3.65;
 const FACE_H = FACE_W * 1.2; // 4.38 cm，精确 1:1.2
 const FACE_R = 0.95;
+
+const CRYSTAL_D = 0.08;
+const CRYSTAL_FRONT_Z = CASE_D / 2 + 0.045;
+const FACE_SCREEN_Z = CRYSTAL_FRONT_Z + SCREEN_LAYER_GAP;
 
 const ORANGE = '#ff5a1f';
 
@@ -189,7 +194,7 @@ function WatchUltraComponent({ params, slots }: ModelRenderProps): React.JSX.Ele
     [],
   );
   const crystalGeom = useDisposable(
-    () => createSlabGeometry(3.92, 4.56, 0.08, 1.02, 0.015, 16, 1),
+    () => createSlabGeometry(3.92, 4.56, CRYSTAL_D, 1.02, 0.015, 16, 1),
     [],
   );
   const lugGeom = useDisposable(() => createSlabGeometry(2.55, 0.55, 0.72, 0.16, 0.04, 10, 2), []);
@@ -274,7 +279,7 @@ function WatchUltraComponent({ params, slots }: ModelRenderProps): React.JSX.Ele
         <mesh
           geometry={crystalGeom}
           material={crystalMat}
-          position={[0, 0, CASE_D / 2 + 0.005]}
+          position={[0, 0, CRYSTAL_FRONT_Z - CRYSTAL_D / 2]}
         />
 
         {/* 表盘屏幕（1:1.2，独立 mesh，+Z 法线，0..1 UV） */}
@@ -283,9 +288,10 @@ function WatchUltraComponent({ params, slots }: ModelRenderProps): React.JSX.Ele
           height={FACE_H}
           radius={FACE_R}
           texture={faceTex}
+          slot={slots.face}
           brightness={screenBrightness}
           roughness={faceRough}
-          position={[0, 0, CASE_D / 2 + 0.052]}
+          position={[0, 0, FACE_SCREEN_Z]}
         />
 
         {/* 右侧：表冠护肩 + 数码表冠（橙圈）+ 侧边按钮 */}

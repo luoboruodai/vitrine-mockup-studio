@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import type { ModelDefinition, ModelRenderProps } from '@/types/scene';
 import {
   CameraLens,
+  SCREEN_LAYER_GAP,
   ScreenPlane,
   colorParam,
   createPillGeometry,
@@ -27,7 +28,14 @@ import {
 const W = 7.2;
 const HH = 8.3; // 单段高度
 const D = 0.68;
-const HINGE_Z = 0.36; // 铰链轴位于内屏折缝处，合拢时上下内屏正对不穿插
+const BEZEL_D = 0.04;
+const BEZEL_FRONT_Z = D / 2 + 0.015;
+const MAIN_SCREEN_Z = BEZEL_FRONT_Z + SCREEN_LAYER_GAP;
+// 铰链轴较内屏面前置 0.02 cm：0° 展开时上下内屏共面平整，180° 合拢时上下内屏净距 0.04 cm 不穿插
+const HINGE_Z = MAIN_SCREEN_Z + 0.02;
+const COVER_BEZEL_D = 0.03;
+const COVER_BEZEL_FACE_Z = 0.008;
+const COVER_SCREEN_LOCAL_Z = COVER_BEZEL_FACE_Z + SCREEN_LAYER_GAP;
 
 const MAIN_W = 6.9;
 const MAIN_HALF_H = 8.05; // 展开后 6.9 × 16.1 = 9:21
@@ -93,7 +101,7 @@ function PhoneFlipComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
   const lowerFrameGeom = useDisposable(() => createSlabGeometry(W, HH, D, 0.92, 0.1, 18, 3), []);
   const upperFrameGeom = useDisposable(() => createSlabGeometry(W, HH, D, 0.92, 0.1, 18, 3), []);
   const halfBezelGeom = useDisposable(
-    () => createSlabGeometry(W - 0.16, HH - 0.12, 0.04, 0.84, 0.008, 16, 1),
+    () => createSlabGeometry(W - 0.16, HH - 0.12, BEZEL_D, 0.84, 0.008, 16, 1),
     [],
   );
   const halfBackGeom = useDisposable(
@@ -101,7 +109,7 @@ function PhoneFlipComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
     [],
   );
   const coverBezelGeom = useDisposable(
-    () => createSlabGeometry(COVER_W + 0.24, COVER_H + 0.24, 0.03, 0.62, 0.006, 14, 1),
+    () => createSlabGeometry(COVER_W + 0.24, COVER_H + 0.24, COVER_BEZEL_D, 0.62, 0.006, 14, 1),
     [],
   );
 
@@ -126,7 +134,7 @@ function PhoneFlipComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
         <mesh
           geometry={halfBezelGeom}
           material={bezelMat}
-          position={[0, -0.04, D / 2 - 0.005]}
+          position={[0, -0.04, BEZEL_FRONT_Z - BEZEL_D / 2]}
         />
         <mesh
           geometry={halfBackGeom}
@@ -143,9 +151,10 @@ function PhoneFlipComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
           texture={mainTex}
           brightness={screenBrightness}
           roughness={mainRough}
+          slot={slots.mainScreen}
           vMin={0}
           vMax={0.5}
-          position={[0, -0.04, D / 2 + 0.018]}
+          position={[0, -0.04, MAIN_SCREEN_Z]}
         />
         {/* 侧键 */}
         <mesh
@@ -180,7 +189,7 @@ function PhoneFlipComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
           <mesh
             geometry={halfBezelGeom}
             material={bezelMat}
-            position={[0, 0.04, D / 2 - 0.005]}
+            position={[0, 0.04, BEZEL_FRONT_Z - BEZEL_D / 2]}
           />
           <mesh
             geometry={halfBackGeom}
@@ -198,16 +207,17 @@ function PhoneFlipComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
             texture={mainTex}
             brightness={screenBrightness}
             roughness={mainRough}
+            slot={slots.mainScreen}
             vMin={0.5}
             vMax={1}
-            position={[0, 0.04, D / 2 + 0.018]}
+            position={[0, 0.04, MAIN_SCREEN_Z]}
           />
           {/* 内屏顶部前摄挖孔 */}
           <mesh
             geometry={detailGeoms[3]}
             material={darkMat}
             rotation={[Math.PI / 2, 0, 0]}
-            position={[0, HH / 2 - 0.42, D / 2 + 0.026]}
+            position={[0, HH / 2 - 0.42, MAIN_SCREEN_Z + 0.01]}
           />
 
           {/*
@@ -215,15 +225,20 @@ function PhoneFlipComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
             使用 rotation=[π, 0, 0]：展开时朝 -Z，合拢（父组再转 π）后严格正立朝 +Z、无上下颠倒与镜像。
           */}
           <group position={[0, -HH / 2 + 2.4, -(D / 2 + 0.012)]} rotation={[Math.PI, 0, 0]}>
-            <mesh geometry={coverBezelGeom} material={bezelMat} position={[0, 0, -0.005]} />
+            <mesh
+              geometry={coverBezelGeom}
+              material={bezelMat}
+              position={[0, 0, COVER_BEZEL_FACE_Z - COVER_BEZEL_D / 2]}
+            />
             <ScreenPlane
               width={COVER_W}
               height={COVER_H}
               radius={0.5}
               texture={coverTex}
+              slot={slots.coverScreen}
               brightness={screenBrightness}
               roughness={coverRough}
-              position={[0, 0, 0.016]}
+              position={[0, 0, COVER_SCREEN_LOCAL_Z]}
             />
           </group>
 

@@ -11,6 +11,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Apple Developer ID 正式签名与公证（notarization）、Windows 代码签名与自动更新（详见 README「路线图」）。
 
+## [1.2.0] - 2026-12-30
+
+### Added
+
+- **新增 4 款原创实体样机（总数 37 → 41）**：超薄 LED 灯箱 `print-lightbox`（默认哑黑铝边框，含背光亮度、面板仰角与防眩光覆面）、三联装裱海报 `print-poster-triptych`（三联独立画面、框条与卡纸衬边、联间净距与扇形内扣）、八边封自立咖啡袋 `pack-coffee-pouch`（正背面贴图、袋身饱满度、封口与排气阀）、外带咖啡纸杯 `pack-paper-cup`（杯身与杯套双环绕贴图、纸感与杯盖款式），均接入样机注册表并配专属列表剪影。
+- **逐型号自适应取景**：新增 `src/three/stage/framing.ts`，按 41 款样机的真实几何包络与当前画幅计算安全机位，主体占画幅约 65–82%，平放纸品自动采用俯视角、带键盘设备保留屏幕与键盘净空；新增 `autoFrame` 状态标记，仅在新建、换型、排版或自动态切换画幅时重构图，用户手动机位与外部工程文件不被覆盖。
+- **新增影棚与预览回归测试 `tests/studio-guards.test.mjs`**（5 项）：覆盖替换陈设不改动手动机位、切换主产品重新构图、透明导出按格式门控、选中角标独立渲染层、全型号横竖画幅机位有限性。
+
+### Changed
+
+- **默认启动即为商业摄影级柔光影棚**：默认环境改为 `studio-soft`（强度 1.15），连续渐变影棚天穹配羽化柔光箱、条形补光、轮廓条光与负补光黑旗；默认背景改为浅暖灰线性渐变（`#e4e1da → #969491`，145°），降低噪点（0.008）、暗角（0.14）与辉光（0.06），接触阴影改为 `shadowOpacity 0.45 / shadowBlur 2.4`。
+- **画布避开操作面板**：编辑态下画幅框与 2D 文字层一起等比缩放进左右侧栏与顶底栏之间的可用区域，展开高级时间轴时自动预留高度；展示模式与无头 CLI 仍使用完整视口。
+- **界面减法（依据 `kubai-design-tips`）**：移除右侧检查器中重复的「切换样机模型」下拉与空泛型号描述，未选中对象时直接列出场景已有样机供选择；构图辅助线由常驻三按钮工具条收进顶栏单个折叠菜单；画幅切换改为带比例图示与目标像素尺寸的暗色浮层（支持键盘、外点关闭、Esc 与边缘避让）；导出进行中点击导出按钮可重新打开进度视图。
+- **选中提示降噪**：地面大号酸柠选择环改为 1px 中性灰四角细括线，且独占渲染层 `STAGE_LAYER_CUE`，不进入接触阴影与地面反射，导出画面自动隐藏。
+
+### Fixed
+
+- **修复播放时屏幕出现阶梯状黑块与密纹**：屏幕显示面与黑色边框间距仅 0.001cm，转动视角时发生深度冲突；9 台数码设备统一保留 0.025cm 真实净距并修正屏幕 UV，同时降低屏幕清漆与环境反射强度、接入 `MediaPlacement.opacity`，未贴图时显示原创柔光屏保而非纯黑。
+- **修复渐变背景割裂地平线与地面黑纱**：`ContactShadows` 离屏渲染继承全局 `clearAlpha=1`，把整张平面清成不透明黑纱；现统一 `clearAlpha=0`，非透明背景由背景球写满 alpha，仅保留真实接触投影。
+- **修复切换样机后地面残留旧选中角标**：选中角标此前与接触阴影共用 layer 1 被烘进阴影贴图，现改为独立层 `STAGE_LAYER_CUE` 仅主相机渲染。
+- **修复动态预设中产品不随动画运动**：`applyPreset` 重新分配对象 ID 时未同步重写 `timeline.simple.startPoses / endPoses` 与对象、文字关键帧轨道引用，现统一重映射并复位播放头与播放态。
+- **修复有主产品时替换展台重置手动机位**：替换 `set-*` 陈设不再触发重新构图，保留用户手动机位与 `autoFrame` 状态。
+- **修复 MP4 / JPEG 勾选透明导出丢失影棚背景**：按导出格式计算有效透明状态，仅 PNG / WebP 静帧与 WebM 视频启用透明通道，MP4 与 JPEG 按界面提示忽略该选项并保留完整影棚。
+- **修复渐变色标与滑块交互**：颜色输入改为提交制并修复 Esc 误提交旧草稿，滑块 scrub 值不再泄漏到键盘态，轨道两侧留出 10px 防止滑块端点被裁切；背景取色合并重复入口，环境作背景与背景模式切换不再互相冲突。
+- **修复 `package-lock.json` 元数据漂移**：同步包名为 `vitrine-mockup-studio` 与当前版本号。
+
+> **验证边界说明**：Windows 版本未在真实 Windows 硬件上运行验证；macOS 安装包仍为 ad-hoc 签名、未经 Apple 公证，Windows 安装包未做代码签名。
+
 ## [1.1.0] - 2026-12-29
 
 ### Changed
@@ -103,7 +131,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CLI 无头模式收尾健壮性**：修复任务单缺少 `resultFile` 时拿 `undefined` 调用 `save-file-silent` 报错的问题（改为打印 `[vitrine-cli]` 提示并跳过写结果文件），并加固打包版 CLI 在渲染完成 / 结果文件落盘后通过 `app.quit()` 自动退出（不再在 macOS 上因 `window-all-closed` 默认行为而挂起）。
 - **视频导出链路确定性缺陷修复（`src/export/video.ts`）**：非有限时长（`Infinity` / `NaN`）回退有限值以防 `totalFrames` 死循环；GIF 总帧数先夹在 `[1, 300]` 再反推步长，修复超长时长反而突破帧数上限的问题；修复透明 GIF 中亮色全透明像素被最近色算法误映射到不透明色（导致背景色块）的问题，对 alpha 二值化后的透明像素强制指向 `transparentIndex`；为编码器 `flush()` 与封装 `muxChain` 纳入 `AbortSignal` 与编码器错误唤醒保护，避免编码器报错但未 reject `flush` 时永久挂起；把 `addVideoTrack` / `output.start()` 纳入统一 `try/finally` 清理路径，并修复 alpha 编码入队失败与 `new VideoFrame` 抛错时的 `VideoFrame` 泄漏（真机编码验证状态见上方说明）。
 
-[Unreleased]: https://github.com/luoboruodai/vitrine-mockup-studio/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/luoboruodai/vitrine-mockup-studio/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/luoboruodai/vitrine-mockup-studio/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/luoboruodai/vitrine-mockup-studio/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/luoboruodai/vitrine-mockup-studio/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/luoboruodai/vitrine-mockup-studio/releases/tag/v1.0.0

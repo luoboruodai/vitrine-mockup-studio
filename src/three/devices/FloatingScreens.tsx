@@ -5,9 +5,10 @@
 
 import React from 'react';
 import * as THREE from 'three';
-import type { ModelDefinition, ModelRenderProps } from '@/types/scene';
+import type { ModelDefinition, ModelRenderProps, ResolvedSlot } from '@/types/scene';
 import {
   CameraLens,
+  SCREEN_LAYER_GAP,
   ScreenPlane,
   colorParam,
   createPillGeometry,
@@ -28,6 +29,9 @@ const PHONE_H = 15.8;
 const PHONE_D = 0.82;
 const PHONE_SCR_W = 7.12;
 const PHONE_SCR_H = (PHONE_SCR_W * 19.5) / 9; // 15.43 cm
+const PHONE_BEZEL_D = 0.06;
+const PHONE_BEZEL_FRONT_Z = PHONE_D / 2 + 0.018;
+const PHONE_SCREEN_Z = PHONE_BEZEL_FRONT_Z + SCREEN_LAYER_GAP;
 const PHONE_BASE_Y = 2.6; // 手机底边悬浮高度（> 0）
 const PHONE_CENTER_Y = PHONE_BASE_Y + PHONE_H / 2; // 10.5
 
@@ -112,6 +116,7 @@ interface FloatingCardProps {
   brightness: number;
   texture: THREE.Texture | null;
   roughness: number;
+  slot?: ResolvedSlot;
 }
 
 function FloatingCard({
@@ -121,6 +126,7 @@ function FloatingCard({
   brightness,
   texture,
   roughness,
+  slot,
 }: FloatingCardProps): React.JSX.Element {
   const { w, h } = spec;
   const radius = Math.min(w, h) * 0.16;
@@ -216,12 +222,13 @@ function FloatingCard({
           height={h - pad * 2}
           radius={innerR}
           texture={texture}
+          slot={slot}
           brightness={brightness}
           roughness={roughness}
-          position={[0, 0, thickness / 2 + 0.012]}
+          position={[0, 0, thickness / 2 + SCREEN_LAYER_GAP]}
         />
       ) : (
-        <group position={[0, 0, thickness / 2 + 0.018]}>
+        <group position={[0, 0, thickness / 2 + SCREEN_LAYER_GAP]}>
           {/* 左上角圆形头像 / 专辑封面 */}
           <mesh
             geometry={skeletonGeoms[0]}
@@ -283,7 +290,7 @@ function FloatingScreensComponent({ params, slots }: ModelRenderProps): React.JS
     [],
   );
   const phoneBezelGeom = useDisposable(
-    () => createSlabGeometry(PHONE_W - 0.22, PHONE_H - 0.22, 0.06, 0.86, 0.012, 14, 2),
+    () => createSlabGeometry(PHONE_W - 0.22, PHONE_H - 0.22, PHONE_BEZEL_D, 0.86, 0.012, 14, 2),
     [],
   );
   const phoneBackGeom = useDisposable(
@@ -307,7 +314,7 @@ function FloatingScreensComponent({ params, slots }: ModelRenderProps): React.JS
         <mesh
           geometry={phoneBezelGeom}
           material={glassMat}
-          position={[0, 0, PHONE_D / 2 - 0.012]}
+          position={[0, 0, PHONE_BEZEL_FRONT_Z - PHONE_BEZEL_D / 2]}
         />
         <mesh
           geometry={phoneBackGeom}
@@ -323,14 +330,15 @@ function FloatingScreensComponent({ params, slots }: ModelRenderProps): React.JS
           height={PHONE_SCR_H}
           radius={0.78}
           texture={mainTex}
+          slot={slots.mainScreen}
           brightness={screenBrightness}
           roughness={mainRough}
-          position={[0, 0, PHONE_D / 2 + 0.022]}
+          position={[0, 0, PHONE_SCREEN_Z]}
         />
         <mesh
           geometry={islandGeom}
           material={glassMat}
-          position={[0, PHONE_SCR_H / 2 - 0.6, PHONE_D / 2 + 0.034]}
+          position={[0, PHONE_SCR_H / 2 - 0.6, PHONE_SCREEN_Z + 0.012]}
         />
 
         {/* 背部双摄模组 */}
@@ -382,6 +390,7 @@ function FloatingScreensComponent({ params, slots }: ModelRenderProps): React.JS
           brightness={screenBrightness}
           texture={spec.slotId ? slotTexture(slots, spec.slotId) : null}
           roughness={spec.slotId ? slotRoughness(slots, spec.slotId, 0.14) : 0.18}
+          slot={spec.slotId ? slots[spec.slotId] : undefined}
         />
       ))}
     </group>
