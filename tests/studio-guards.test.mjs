@@ -10,6 +10,8 @@
  *  8. 预设完整性守卫（1.3.0 ⑥）：官方预设 ≥ 12，对象 media 键均属于对应模型 def.slots
  *  9. 环境缩略图守卫（1.4.0）：HDRI_ORDER 每个预设都有纯 CSS 光影缩略图样式映射，无遗漏且互不相同
  * 10. K3.1 终审 P1 取景回归：复古一体机与棉纸文件夹默认/极值参数在 16:9 与 9:16 下真实顶点 NDC ≤ 1
+ * 11. P0 镜面反射守卫：全部 reflective 官方预设反射参数完整有限；ReflectorMaterialClass 无参构造后走 setter；
+ *     StageRig 不存在对可能为 undefined 的 uniform 直接取 .value 的写法；错误边界重试强制重挂载子树
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -762,6 +764,118 @@ test('⑥ 预设完整性守卫：官方预设 ≥ 12，每套对象的 media �
       }
     }
   }
+});
+
+/** 找出 `...uniforms.foo.value` / `uniforms['foo'].value` / `uniforms.foo?.value` 等直接解引用写法 */
+function findUnsafeUniformValueAccesses(code) {
+  const re =
+    /(?:\.uniforms|(?<![\w$.])uniforms)\s*(?:\?\.|\.)\s*[A-Za-z_$][\w$]*\s*(?:\?\.|\.)\s*value\b|(?:\.uniforms|(?<![\w$.])uniforms)\s*\[\s*['"][^'"]+['"]\s*\]\s*(?:\?\.|\.)\s*value\b/g;
+  return code.match(re) ?? [];
+}
+
+test('P0 镜面反射预设与 uniform 安全守卫：reflective 参数完整有限，StageRig 无裸取 .value 写法', () => {
+  const list = presetsMod.OFFICIAL_PRESETS;
+  assert.ok(Array.isArray(list) && list.length > 0, 'OFFICIAL_PRESETS 必须是非空数组');
+  const reflectivePresets = list.filter((p) => p?.snapshot?.stage?.floor === 'reflective');
+  assert.ok(
+    reflectivePresets.length > 0,
+    '官方预设中必须至少有一套 floor: reflective 预设覆盖镜面反射路径（禁止空遍历假通过）',
+  );
+
+  for (const preset of reflectivePresets) {
+    const stage = preset.snapshot.stage;
+    const label = `${preset.nameZh ?? preset.name ?? preset.id} (${preset.id})`;
+    for (const key of [
+      'floorY',
+      'shadowOpacity',
+      'shadowBlur',
+      'reflectionStrength',
+      'reflectionRoughness',
+    ]) {
+      assert.ok(
+        typeof stage[key] === 'number' && Number.isFinite(stage[key]),
+        `镜面预设「${label}」stage.${key} 必须是有限数值（实际 ${String(stage[key])}）`,
+      );
+    }
+    for (const key of ['shadowOpacity', 'reflectionStrength', 'reflectionRoughness']) {
+      assert.ok(
+        stage[key] >= 0 && stage[key] <= 1,
+        `镜面预设「${label}」stage.${key} 必须在 [0,1] 内（实际 ${stage[key]}）`,
+      );
+    }
+    assert.ok(stage.shadowBlur >= 0, `镜面预设「${label}」stage.shadowBlur 不得为负`);
+    assert.ok(
+      typeof stage.floorColor === 'string' && /^#[0-9a-f]{6}$/i.test(stage.floorColor),
+      `镜面预设「${label}」floorColor 必须是合法 #rrggbb 色值（实际 ${String(stage.floorColor)}）`,
+    );
+
+    // 与 StageRig 传给 ManagedReflectorMaterial 的派生参数公式保持一致，验证最终 uniform 值有限
+    const reflStrength = Math.min(1, Math.max(0, stage.reflectionStrength));
+    const reflRough = Math.min(1, Math.max(0, stage.reflectionRoughness));
+    const derivedUniforms = {
+      mixBlur: 0.6 + reflRough * 1.2,
+      mirror: Math.min(1, reflStrength * 1.3),
+      roughness: Math.max(0.04, reflRough * 0.85),
+    };
+    for (const [name, value] of Object.entries(derivedUniforms)) {
+      assert.ok(
+        Number.isFinite(value),
+        `镜面预设「${label}」派生反射 uniform ${name} 非有限值（${value}）`,
+      );
+    }
+  }
+
+  const rig = stripComments(read('src/three/stage/StageRig.tsx'));
+  assert.deepEqual(
+    findUnsafeUniformValueAccesses(rig),
+    [],
+    'StageRig 不得对可能为 undefined 的 uniform 直接取 .value（须用 setShaderUniformValue 或材质 setter）',
+  );
+
+  // 扫描器自检：裸取点值/下标值必须被抓出，安全 helper 与先判空再写 slot.value 不得误报
+  assert.equal(
+    findUnsafeUniformValueAccesses('mat.uniforms.mirror.value = 1; shader.uniforms["tDiffuse"].value = tex; uniforms.h.value = 2;').length,
+    3,
+    '裸取 uniform.value 扫描器必须命中 3 种写法',
+  );
+  assert.deepEqual(
+    findUnsafeUniformValueAccesses(
+      "setShaderUniformValue(mat, 'h', 2); const slot = uniforms[name]; if (slot) slot.value = 2; mat.mirror = v;",
+    ),
+    [],
+    '安全 uniform 写法不得被误判',
+  );
+
+  // 根因守卫：drei MeshReflectorMaterial 构造器 super(parameters) 早于 _mirror 等字段初始化，
+  // 严禁向构造器传 reflector 参数；必须无参 new 后通过 setter 绑定纹理矩阵与各 uniform。
+  const ctorCalls = [...rig.matchAll(/new\s+ReflectorMaterialClass\s*\(([^()]*)\)/g)];
+  assert.ok(ctorCalls.length > 0, 'ManagedReflectorMaterial 必须创建 ReflectorMaterialClass');
+  for (const call of ctorCalls) {
+    assert.equal(
+      call[1].trim(),
+      '',
+      `ReflectorMaterialClass 必须无参构造（drei super(parameters) 会在 _mirror 初始化前触发 getter 读 .value），实际传入：${call[1]}`,
+    );
+  }
+  for (const binding of [
+    /material\.mirror\s*=/,
+    /material\.mixStrength\s*=/,
+    /material\.tDiffuse\s*=\s*fbo1\.texture/,
+    /material\.tDiffuseBlur\s*=\s*fbo2\.texture/,
+    /material\.textureMatrix\s*=\s*textureMatrix/,
+  ]) {
+    assert.match(rig, binding, `ManagedReflectorMaterial 缺少构造后 setter 绑定：${binding}`);
+  }
+
+  // 重试可靠性：递增 retryNonce 并以其为 key 重挂子树，捕获失败仍保留记录直至真实成功
+  const boundary = stripComments(read('src/three/ModelErrorBoundary.tsx'));
+  assert.match(boundary, /retryNonce:\s*prev\.retryNonce\s*\+\s*1/, 'handleRetry 必须递增 retryNonce');
+  assert.match(
+    boundary,
+    /key=\{this\.state\.retryNonce\}/,
+    '重试必须以 retryNonce 为 key 强制重新挂载子树，确保真正重试',
+  );
+  assert.match(boundary, /retryAllModelErrors/, '必须保留 toast「重试」入口 retryAllModelErrors');
 });
 
 /** 在 CSS 中按完整选择器精确查找规则体（支持逗号分组选择器，忽略注释） */

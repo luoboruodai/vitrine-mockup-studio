@@ -160,7 +160,7 @@ function createToteBodyGeometry(dims: BagDims): THREE.BufferGeometry {
         const pf = evalBagSurface(u, 0, 1, dims);
         const pb = evalBagSurface(u, 0, -1, dims);
         const p = new THREE.Vector3().lerpVectors(pf, pb, t);
-        positions.push(p.x, 0, p.z);
+        positions.push(p.x, p.y, p.z);
         normals.push(0, -1, 0);
         uvs.push(u, t);
       }
@@ -277,6 +277,55 @@ function createTotePrintPatchGeometry(dims: BagDims): THREE.BufferGeometry {
   return geo;
 }
 
+const TAB_ANCHORS: { side: 1 | -1; u: number }[] = [
+  { side: 1, u: 0.27 },
+  { side: 1, u: 0.73 },
+  { side: -1, u: 0.27 },
+  { side: -1, u: 0.73 },
+];
+
+/** 贴合袋身曲面的提手加固贴布（0.05cm 外偏，正反面法线与绕序一致） */
+function createConformalTabGeometry(uCenter: number, side: 1 | -1, dims: BagDims): THREE.BufferGeometry {
+  const segU = 8;
+  const segV = 10;
+  const du = 0.04;
+  const dv = 0.044;
+  const vC = 0.91;
+  const cols = segU + 1;
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  for (let iv = 0; iv <= segV; iv++) {
+    const v = Math.max(0.02, Math.min(0.99, vC + (iv / segV - 0.5) * 2 * dv));
+    for (let iu = 0; iu <= segU; iu++) {
+      const u = Math.max(0.02, Math.min(0.98, uCenter + (iu / segU - 0.5) * 2 * du));
+      const p = evalBagSurface(u, v, side, dims);
+      const n = evalBagNormal(u, v, side, dims);
+      positions.push(p.x + n.x * 0.05, p.y + n.y * 0.05, p.z + n.z * 0.05);
+      normals.push(n.x, n.y, n.z);
+      uvs.push(iu / segU, iv / segV);
+    }
+  }
+  for (let iv = 0; iv < segV; iv++) {
+    for (let iu = 0; iu < segU; iu++) {
+      const a = iv * cols + iu;
+      const b = a + 1;
+      const c = a + cols;
+      const d = c + 1;
+      if (side > 0) indices.push(a, b, d, a, d, c);
+      else indices.push(a, d, b, a, c, d);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeBoundingSphere();
+  return geo;
+}
+
 /** 扁织带提手（沿悬链拱线挤出扁圆角截面） */
 function createStrapGeometry(
   dims: BagDims,
@@ -343,10 +392,8 @@ function ToteBagComponent({ params, slots }: ModelRenderProps) {
   );
   const [frontStrapGeo, backStrapGeo] = strapGeos;
 
-  // 提手根部打枣加固贴布与车线滚边
+  // 侧边车线滚边
   const detailGeos = useDisposableList(() => {
-    const tabShape = createRoundedRectShape(2.9, 3.6, 0.18);
-    const tabGeo = new THREE.ShapeGeometry(tabShape, 3);
     const seamL = new THREE.CatmullRomCurve3(
       Array.from({ length: 13 }, (_, i) => evalBagSurface(0, i / 12, 1, dims)),
     );
@@ -354,12 +401,17 @@ function ToteBagComponent({ params, slots }: ModelRenderProps) {
       Array.from({ length: 13 }, (_, i) => evalBagSurface(1, i / 12, 1, dims)),
     );
     return [
-      tabGeo,
       new THREE.TubeGeometry(seamL, 20, 0.055, 6, false),
       new THREE.TubeGeometry(seamR, 20, 0.055, 6, false),
     ];
   }, [bagWidth, bagHeight, fullness]);
-  const [tabGeo, seamLGeo, seamRGeo] = detailGeos;
+  const [seamLGeo, seamRGeo] = detailGeos;
+
+  // 提手根部打枣加固贴布（贴合袋面曲率，避免平贴布片边角切入帆布）
+  const tabGeos = useDisposableList(
+    () => TAB_ANCHORS.map((a) => createConformalTabGeometry(a.u, a.side, dims)),
+    [bagWidth, bagHeight, fullness],
+  );
 
   const canvasMat = useTactileMaterial({
     preset: 'fabric',
@@ -398,13 +450,6 @@ function ToteBagComponent({ params, slots }: ModelRenderProps) {
     polygonOffset: true,
   });
 
-  const tabAnchors: { side: 1 | -1; u: number }[] = [
-    { side: 1, u: 0.27 },
-    { side: 1, u: 0.73 },
-    { side: -1, u: 0.27 },
-    { side: -1, u: 0.73 },
-  ];
-
   return (
     <group>
       <mesh geometry={bodyGeo} material={canvasMat} castShadow receiveShadow />
@@ -415,22 +460,9 @@ function ToteBagComponent({ params, slots }: ModelRenderProps) {
       <mesh geometry={seamLGeo} material={seamMat} />
       <mesh geometry={seamRGeo} material={seamMat} />
       {/* 四处提手加固贴布 */}
-      {tabAnchors.map((a, i) => {
-        const p = evalBagSurface(a.u, 0.92, a.side, dims);
-        const n = evalBagNormal(a.u, 0.92, a.side, dims);
-        const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
-        const euler = new THREE.Euler().setFromQuaternion(q);
-        return (
-          <mesh
-            key={i}
-            geometry={tabGeo}
-            material={strapMat}
-            position={[p.x + n.x * 0.05, p.y + n.y * 0.05, p.z + n.z * 0.05]}
-            rotation={[euler.x, euler.y, euler.z]}
-            receiveShadow
-          />
-        );
-      })}
+      {tabGeos.map((geo, i) => (
+        <mesh key={i} geometry={geo} material={strapMat} receiveShadow />
+      ))}
       {/* 正面 3:4 印花区（仅放置素材时显示） */}
       {printMap && (
         <mesh geometry={printPatchGeo} material={printMat} receiveShadow />

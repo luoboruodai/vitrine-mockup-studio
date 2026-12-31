@@ -207,6 +207,7 @@ function MagazineOpenComponent({ params, slots }: ModelRenderProps) {
     ]);
     const spineGeo = new THREE.TubeGeometry(spineCurve, 12, 0.07, 8, false);
     spineGeo.scale(1, 1, (PAGE_H + 0.4) / 0.14);
+    spineGeo.translate(0, 0.05, 0);
     spineGeo.computeVertexNormals();
     return [boardGeo, spineGeo];
   }, []);
@@ -258,7 +259,7 @@ function MagazineOpenComponent({ params, slots }: ModelRenderProps) {
         geometry={coverBoardGeo}
         material={coverMat}
         position={[-(0.22 + halfBoard * Math.cos(tiltRad)), 0.34 + halfBoard * Math.sin(tiltRad), 0]}
-        rotation={[0, 0, tiltRad]}
+        rotation={[0, 0, -tiltRad]}
         castShadow
         receiveShadow
       />
@@ -266,7 +267,7 @@ function MagazineOpenComponent({ params, slots }: ModelRenderProps) {
         geometry={coverBoardGeo}
         material={coverMat}
         position={[0.22 + halfBoard * Math.cos(tiltRad), 0.34 + halfBoard * Math.sin(tiltRad), 0]}
-        rotation={[0, 0, -tiltRad]}
+        rotation={[0, 0, tiltRad]}
         castShadow
         receiveShadow
       />

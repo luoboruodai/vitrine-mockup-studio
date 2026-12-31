@@ -109,6 +109,36 @@ const CARD_LAYOUT: CardSpec[] = [
   },
 ];
 
+interface Box3 { minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number }
+function cardBounds(cx: number, cy: number, cz: number, spec: CardSpec): Box3 {
+  const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(spec.rot[0], spec.rot[1], spec.rot[2], 'XYZ'));
+  const e = m.elements, t = 0.22;
+  const ex = Math.abs(e[0]) * spec.w / 2 + Math.abs(e[4]) * spec.h / 2 + Math.abs(e[8]) * t / 2;
+  const ey = Math.abs(e[1]) * spec.w / 2 + Math.abs(e[5]) * spec.h / 2 + Math.abs(e[9]) * t / 2;
+  const ez = Math.abs(e[2]) * spec.w / 2 + Math.abs(e[6]) * spec.h / 2 + Math.abs(e[10]) * t / 2;
+  return { minX: cx - ex, maxX: cx + ex, minY: cy - ey, maxY: cy + ey, minZ: cz - ez, maxZ: cz + ez };
+}
+function overlapBox(a: Box3, b: Box3): boolean {
+  return a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY && a.minZ < b.maxZ && a.maxZ > b.minZ;
+}
+export function computeFloatingCardPositions(spread: number, floatPhase: number, count: number): [number, number, number][] {
+  const centerY = PHONE_CENTER_Y, out: [number, number, number][] = [];
+  const phoneBox: Box3 = { minX: -PHONE_W / 2 - 0.25, maxX: PHONE_W / 2 + 0.25, minY: 2.5, maxY: PHONE_CENTER_Y + PHONE_H / 2 + 0.2, minZ: -0.95, maxZ: 0.85 };
+  for (let i = 0; i < count; i++) {
+    const spec = CARD_LAYOUT[i];
+    const dirZ = spec.pos[2] >= 0 ? 1 : -1;
+    let px = spec.pos[0] * spread, py = PHONE_CENTER_Y + spec.pos[1] * (0.65 + spread * 0.35) + Math.sin(floatPhase + spec.phase) * 0.28, pz = spec.pos[2] * spread;
+    for (let step = 0; step < 80; step++) {
+      const b = cardBounds(px, py, pz, spec);
+      const hitOther = out.some((p, j) => overlapBox(b, cardBounds(p[0], p[1], p[2], CARD_LAYOUT[j])));
+      if (!overlapBox(b, phoneBox) && !hitOther) break;
+      pz += dirZ * 0.18;
+    }
+    out.push([px, py, pz]);
+  }
+  return out;
+}
+
 interface FloatingCardProps {
   spec: CardSpec;
   spread: number;
@@ -117,6 +147,7 @@ interface FloatingCardProps {
   texture: THREE.Texture | null;
   roughness: number;
   slot?: ResolvedSlot;
+  worldPos?: [number, number, number];
 }
 
 function FloatingCard({
@@ -127,6 +158,7 @@ function FloatingCard({
   texture,
   roughness,
   slot,
+  worldPos,
 }: FloatingCardProps): React.JSX.Element {
   const { w, h } = spec;
   const radius = Math.min(w, h) * 0.16;
@@ -148,8 +180,8 @@ function FloatingCard({
       clearcoat: 1,
       clearcoatRoughness: 0.08,
       envMapIntensity: 1.25,
-      transparent: true,
-      opacity: texture ? 0.98 : 0.9,
+      transparent: false,
+      opacity: 1,
     },
     [texture],
   );
@@ -204,17 +236,22 @@ function FloatingCard({
   const bobY = Math.sin(floatPhase + spec.phase) * 0.28;
   const swayZ = Math.sin(floatPhase * 0.7 + spec.phase) * deg(1.3);
 
-  const px = spec.pos[0] * spread;
-  const py = PHONE_CENTER_Y + spec.pos[1] * (0.65 + spread * 0.35) + bobY;
-  const pz = spec.pos[2] * spread;
+  const px = worldPos ? worldPos[0] : spec.pos[0] * spread;
+  const py = worldPos ? worldPos[1] : PHONE_CENTER_Y + spec.pos[1] * (0.65 + spread * 0.35) + bobY;
+  const pz = worldPos ? worldPos[2] : spec.pos[2] * spread;
 
   const pad = 0.26;
   const innerR = Math.max(0.2, radius - pad * 0.6);
+  const avScale = Math.min(0.42, h * 0.1) / 0.46;
+  const mx = Math.min(0.55, w * 0.09), my = Math.min(0.5, h * 0.11);
+  const avR = 0.46 * avScale, ax = -w / 2 + mx + avR, ay = h / 2 - my - avR;
+  const tx0 = ax + avR + 0.24;
+  const barW = Math.max(0.3, Math.min(w * 0.4, w / 2 - mx - tx0));
 
   return (
     <group position={[px, py, pz]} rotation={[spec.rot[0], spec.rot[1], spec.rot[2] + swayZ]}>
       {/* 毛玻璃卡片底托 */}
-      <mesh geometry={slabGeom} material={glassMat} castShadow receiveShadow />
+      <mesh geometry={slabGeom} material={glassMat} castShadow={false} receiveShadow={false} />
 
       {texture ? (
         <ScreenPlane
@@ -228,33 +265,11 @@ function FloatingCard({
           position={[0, 0, thickness / 2 + SCREEN_LAYER_GAP]}
         />
       ) : (
-        <group position={[0, 0, thickness / 2 + SCREEN_LAYER_GAP]}>
-          {/* 左上角圆形头像 / 专辑封面 */}
-          <mesh
-            geometry={skeletonGeoms[0]}
-            material={avatarMat}
-            rotation={[Math.PI / 2, 0, 0]}
-            position={[-w / 2 + 1.05, h / 2 - 1.0, 0]}
-          />
-          {/* 主副标题骨架条 */}
-          <mesh
-            geometry={skeletonGeoms[1]}
-            material={barLightMat}
-            scale={[Math.min(w * 0.48, 3.8), 1, 1]}
-            position={[-w / 2 + 1.85 + Math.min(w * 0.48, 3.8) / 2, h / 2 - 0.82, 0]}
-          />
-          <mesh
-            geometry={skeletonGeoms[2]}
-            material={barDimMat}
-            scale={[Math.min(w * 0.32, 2.4), 1, 1]}
-            position={[-w / 2 + 1.85 + Math.min(w * 0.32, 2.4) / 2, h / 2 - 1.25, 0]}
-          />
-          {/* 底部酸柠强调胶囊 */}
-          <mesh
-            geometry={skeletonGeoms[3]}
-            material={accentMat}
-            position={[-w / 2 + 1.25, -h / 2 + 0.82, 0]}
-          />
+        <group position={[0, 0, thickness / 2 + 0.011]}>
+          <mesh geometry={skeletonGeoms[0]} material={avatarMat} rotation={[Math.PI / 2, 0, 0]} scale={[avScale, 1, avScale]} position={[ax, ay, 0]} />
+          <mesh geometry={skeletonGeoms[1]} material={barLightMat} scale={[barW, 1, 1]} position={[tx0 + barW * 0.5, ay + 0.14, 0]} />
+          <mesh geometry={skeletonGeoms[2]} material={barDimMat} scale={[barW * 0.68, 1, 1]} position={[tx0 + barW * 0.34, ay - 0.2, 0]} />
+          <mesh geometry={skeletonGeoms[3]} material={accentMat} position={[-w / 2 + mx + 0.6, -h / 2 + my + 0.2, 0]} />
         </group>
       )}
     </group>
@@ -305,6 +320,7 @@ function FloatingScreensComponent({ params, slots }: ModelRenderProps): React.JS
   const btnGeom = useDisposable(() => createPillGeometry(0.22, 1.4, 0.09, 0.02, 8), []);
 
   const phoneBob = Math.sin(floatPhase) * 0.18;
+  const cardPositions = React.useMemo(() => computeFloatingCardPositions(spread, floatPhase, cardCount), [spread, floatPhase, cardCount]);
 
   return (
     <group>
@@ -381,7 +397,7 @@ function FloatingScreensComponent({ params, slots }: ModelRenderProps): React.JS
       </group>
 
       {/* 周围独立悬浮 UI 小卡片（不同深度与微倾角） */}
-      {CARD_LAYOUT.slice(0, cardCount).map((spec) => (
+      {CARD_LAYOUT.slice(0, cardCount).map((spec, i) => (
         <FloatingCard
           key={spec.id}
           spec={spec}
@@ -391,6 +407,7 @@ function FloatingScreensComponent({ params, slots }: ModelRenderProps): React.JS
           texture={spec.slotId ? slotTexture(slots, spec.slotId) : null}
           roughness={spec.slotId ? slotRoughness(slots, spec.slotId, 0.14) : 0.18}
           slot={spec.slotId ? slots[spec.slotId] : undefined}
+          worldPos={cardPositions[i]}
         />
       ))}
     </group>

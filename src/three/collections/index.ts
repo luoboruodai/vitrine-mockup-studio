@@ -46,6 +46,17 @@ import {
   RETRO_FOLDER_MODEL_IDS,
   computeRetroFolderBounds,
 } from './retroAndFolder';
+import {
+  CERAMIC_MUG_ID,
+  STREET_LIGHTBOX_ID,
+  SKINCARE_SET_ID,
+  CERAMIC_MUG_MODEL,
+  STREET_LIGHTBOX_MODEL,
+  SKINCARE_SET_MODEL,
+  EXTRA_MODELS,
+  EXTRA_MODEL_IDS,
+  computeExtraMockupBounds,
+} from './extraMockups';
 
 export interface CollectionGeometryInfo {
   /** 默认参数下的局部 x/y/z 方向尺寸（cm，y 从局部底面 0 起，已计厚度与贴图层偏移） */
@@ -75,6 +86,7 @@ export const COLLECTION_MODELS: ModelDefinition[] = [
   TABLE_TENT_MODEL,
   RETRO_COMPUTER_MODEL,
   PAPER_FOLDER_MODEL,
+  ...EXTRA_MODELS,
 ];
 
 function defaultBagOf(def: ModelDefinition): Record<string, string | number | boolean> {
@@ -83,13 +95,24 @@ function defaultBagOf(def: ModelDefinition): Record<string, string | number | bo
   return bag;
 }
 
-/** 既有 4 款商业样机走原 commercialShapes 构建器；新增 2 款走 retroAndFolder 纯构建器（结果与画布网格完全一致） */
+/**
+ * 纯 three 局部包围盒统一入口：既有 4 款商业样机走原 commercialShapes 构建器；
+ * 复古 CRT 与文件夹走 retroAndFolder 纯构建器；本席 3 款新品类走 extraMockups 纯构建器
+ * （均与 React 画布网格共享同一 build*Parts，结果严格一致）。
+ */
 export function computeCommercialBounds(
   modelId: string,
   params: Record<string, unknown> = {},
 ): LocalBounds | null {
   if (modelId === RETRO_COMPUTER_ID || modelId === PAPER_FOLDER_ID) {
     return computeRetroFolderBounds(modelId, params);
+  }
+  if (
+    modelId === CERAMIC_MUG_ID ||
+    modelId === STREET_LIGHTBOX_ID ||
+    modelId === SKINCARE_SET_ID
+  ) {
+    return computeExtraMockupBounds(modelId, params);
   }
   return computeLegacyCommercialBounds(modelId, params);
 }
@@ -135,6 +158,22 @@ export const COMMERCIAL_GEOMETRY_INFO: Record<string, CollectionGeometryInfo> = 
   ),
 };
 
+/** 本席 1.5.0 新增 3 款取景几何信息：由 extraMockups 真实几何顶点实测（与 def.focusDistance 严格一致） */
+export const EXTRA_GEOMETRY_INFO: Record<string, CollectionGeometryInfo> = {
+  [CERAMIC_MUG_ID]: measuredInfo(
+    CERAMIC_MUG_MODEL,
+    `杯身 360° 环绕带：aspect ≈ ${CERAMIC_MUG_MODEL.slots[0].aspect.toFixed(3)}（中高度圆周长 / 母线弧长，弧长积分精算）`,
+  ),
+  [STREET_LIGHTBOX_ID]: measuredInfo(
+    STREET_LIGHTBOX_MODEL,
+    'frontArt / backArt 双面各一：2:3（aspect 2/3，默认净窗 50 × 75 cm，随整体宽度等比缩放）',
+  ),
+  [SKINCARE_SET_ID]: measuredInfo(
+    SKINCARE_SET_MODEL,
+    `lidArt 18 × 10.8（5:3）；boxFront 12 × 4（3:1）；pumpLabel（aspect ≈ ${SKINCARE_SET_MODEL.slots[2].aspect.toFixed(3)}）与 dropperLabel（aspect ≈ ${SKINCARE_SET_MODEL.slots[3].aspect.toFixed(3)}）360° 环绕标`,
+  ),
+};
+
 export const COLLECTION_GEOMETRY_INFO: Record<string, CollectionGeometryInfo> = {
   'print-lightbox': {
     sizeLocal: [58.0, 58.33, 22.0],
@@ -161,6 +200,7 @@ export const COLLECTION_GEOMETRY_INFO: Record<string, CollectionGeometryInfo> = 
     groundClearance: 0.03,
   },
   ...COMMERCIAL_GEOMETRY_INFO,
+  ...EXTRA_GEOMETRY_INFO,
   [RETRO_COMPUTER_ID]: measuredInfo(
     RETRO_COMPUTER_MODEL,
     'screen：4:3（aspect 4/3，默认物理窗口约 18.70 × 14.03）',
@@ -176,6 +216,12 @@ export const NEW_COMMERCIAL_MODEL_IDS = [...COMMERCIAL_MODEL_IDS];
 
 /** 本批新增 2 款型号 id 列表（复古 CRT 一体机 + 棉纸双折文件夹） */
 export const NEW_RETRO_FOLDER_MODEL_IDS = [...RETRO_FOLDER_MODEL_IDS];
+
+/** 1.5.0 本席新增 3 款型号 id 列表（陶瓷马克杯 + 街头双面灯箱 + 护肤礼盒双瓶套装） */
+export const NEW_EXTRA_MODEL_IDS = [...EXTRA_MODEL_IDS];
+
+export { computeExtraMockupBounds } from './extraMockups';
+export { CERAMIC_MUG_MODEL, STREET_LIGHTBOX_MODEL, SKINCARE_SET_MODEL } from './extraMockups';
 
 export { computeRetroFolderBounds } from './retroAndFolder';
 export { RETRO_COMPUTER_MODEL, PAPER_FOLDER_MODEL } from './retroAndFolder';

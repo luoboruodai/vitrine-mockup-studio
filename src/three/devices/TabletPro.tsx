@@ -5,6 +5,8 @@
 
 import React, { useMemo } from 'react';
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { ModelDefinition, ModelRenderProps } from '@/types/scene';
 import {
   CameraLens,
@@ -17,6 +19,7 @@ import {
   createPillGeometry,
   createSlabGeometry,
   deg,
+  roundedRectShape,
   numParam,
   slotRoughness,
   slotTexture,
@@ -45,6 +48,131 @@ const BODY_COLORS: Record<string, string> = {
   'space-gray': '#6f7278',
   midnight: '#2e3846',
 };
+
+const BACKPLATE_Z = -D / 2 - 0.08; // 中心 Z：厚 0.20，前面嵌入机身背 0.02cm，背板背面 z=-0.48
+
+function roundedPathAt(cx: number, cy: number, w: number, h: number, r: number, PathCtor: typeof THREE.Shape): THREE.Path {
+  const s = new PathCtor();
+  const hw = w / 2;
+  const hh = h / 2;
+  s.moveTo(cx - hw + r, cy - hh);
+  s.lineTo(cx + hw - r, cy - hh);
+  s.quadraticCurveTo(cx + hw, cy - hh, cx + hw, cy - hh + r);
+  s.lineTo(cx + hw, cy + hh - r);
+  s.quadraticCurveTo(cx + hw, cy + hh, cx + hw - r, cy + hh);
+  s.lineTo(cx - hw + r, cy + hh);
+  s.quadraticCurveTo(cx - hw, cy + hh, cx - hw, cy + hh - r);
+  s.lineTo(cx - hw, cy - hh + r);
+  s.quadraticCurveTo(cx - hw, cy - hh, cx - hw + r, cy - hh);
+  s.closePath();
+  return s;
+}
+
+function createTabletBackplateGeometry(): THREE.BufferGeometry {
+  const shape = roundedRectShape(W - 0.24, H - 0.24, 1.0);
+  // 镜头台阶独立开孔：2.05×2.05 净孔大于 1.75×1.75 台阶，镜头与闪光灯完全处于孔窗内
+  shape.holes.push(roundedPathAt(-W / 2 + 1.55, H / 2 - 1.55, 2.05, 2.05, 0.5, THREE.Path as unknown as typeof THREE.Shape));
+  const raw = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.2 - 0.06,
+    bevelEnabled: true,
+    bevelThickness: 0.03,
+    bevelSize: 0.03,
+    bevelSegments: 2,
+    curveSegments: 14,
+    steps: 1,
+  });
+  raw.computeBoundingBox();
+  const cz = (raw.boundingBox!.min.z + raw.boundingBox!.max.z) * 0.5;
+  raw.translate(0, 0, -cz);
+  const out = toCreasedNormals(raw, Math.PI / 3);
+  if (out !== raw) raw.dispose();
+  out.computeBoundingBox();
+  out.computeBoundingSphere();
+  return out;
+}
+
+function createLinkGeometry(
+  start: THREE.Vector3,
+  end: THREE.Vector3,
+  width: number,
+  depth: number,
+  embed: number,
+  normalizeGround: boolean,
+): THREE.BufferGeometry {
+  const dir = new THREE.Vector3().subVectors(end, start);
+  const len = dir.length();
+  const eY = dir.normalize();
+  const eX = new THREE.Vector3(1, 0, 0);
+  const eZ = new THREE.Vector3().crossVectors(eX, eY).normalize();
+  const basis = new THREE.Matrix4().makeBasis(eX, eY, eZ);
+  const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
+  basis.setPosition(mid);
+  const raw = new RoundedBoxGeometry(width, len + embed, depth, 2, Math.min(0.1, depth * 0.3));
+  raw.applyMatrix4(basis);
+  if (normalizeGround) {
+    raw.computeBoundingBox();
+    raw.translate(0, -(raw.boundingBox?.min.y ?? 0), 0);
+  }
+  raw.computeBoundingBox();
+  raw.computeBoundingSphere();
+  return raw;
+}
+
+export interface TabletStandBuild {
+  backplateGeom: THREE.BufferGeometry;
+  supportGeom: THREE.BufferGeometry | null;
+  pivotY: number;
+  pivotZ: number;
+  dispose: () => void;
+}
+
+/** 纯函数构建支架联动几何：平板支点、背板与悬臂/背撑共享同一变换，参数全程无悬浮与插地 */
+export function buildTabletStand(params: { standAngle: number; withKeyboard: boolean }): TabletStandBuild {
+  const standAngle = THREE.MathUtils.clamp(params.standAngle, 0, 70);
+  const withKeyboard = params.withKeyboard;
+  const a = deg(standAngle);
+  const bottomCandidates = [
+      [0, -D / 2],
+      [0, D / 2],
+      [0.12, BACKPLATE_Z - 0.1],
+      [0.12, BACKPLATE_Z + 0.1],
+    ];
+    let minRelY = Infinity;
+    for (const [y0, z0] of bottomCandidates) minRelY = Math.min(minRelY, y0 * Math.cos(a) + z0 * Math.sin(a));
+    const pivotY = (withKeyboard ? 0.72 : 0) + 0.015 - minRelY;
+  const pivotZ = withKeyboard ? -8.6 + standAngle * 0.065 : 1.2;
+  const backplateGeom = createTabletBackplateGeometry();
+
+  // 由子组内局部点 (0, localY, localZ) 换算到平板底部支点坐标系中的世界位置
+  const toStandPoint = (localY: number, localZ: number): THREE.Vector3 => {
+    const y0 = H / 2 + localY;
+    const y = y0 * Math.cos(a) + localZ * Math.sin(a);
+    const z = -y0 * Math.sin(a) + localZ * Math.cos(a);
+    return new THREE.Vector3(0, pivotY + y, pivotZ + z);
+  };
+
+  let supportGeom: THREE.BufferGeometry | null = null;
+  if (withKeyboard) {
+    const start = new THREE.Vector3(0, 0.78, -9.55); // 底座后沿转轴桶中心
+    const end = toStandPoint(-3.8, -0.4); // 背板实体内部连接点
+    supportGeom = createLinkGeometry(start, end, 5.4, 0.86, 0.55, false);
+  } else if (standAngle > 2) {
+    const end = toStandPoint(-1.2, -0.38);
+    const start = new THREE.Vector3(0, 0.2, end.z - (4.2 + standAngle * 0.06));
+    supportGeom = createLinkGeometry(start, end, 3.8, 0.26, 0.4, true);
+  }
+
+  return {
+    backplateGeom,
+    supportGeom,
+    pivotY,
+    pivotZ,
+    dispose: () => {
+      backplateGeom.dispose();
+      supportGeom?.dispose();
+    },
+  };
+}
 
 const KEYBOARD_ROWS: number[][] = [
   [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
@@ -112,19 +240,11 @@ function TabletProComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
     [],
   );
   const kbHingeGeom = useDisposable(
-    () => new THREE.CylinderGeometry(0.32, 0.32, W - 3.2, 20, 1),
-    [],
-  );
-  const kbBackFlapGeom = useDisposable(
-    () => createSlabGeometry(W + 0.2, 15.5, 0.28, 0.8, 0.05, 12, 2),
+    () => new THREE.CylinderGeometry(0.32, 0.32, W - 3.2, 24, 1),
     [],
   );
   const trackpadGeom = useDisposable(
     () => createSlabGeometry(12.6, 7.2, 0.05, 0.42, 0.01, 12, 1),
-    [],
-  );
-  const kickstandGeom = useDisposable(
-    () => createSlabGeometry(16.5, 14.5, 0.32, 0.5, 0.05, 12, 2),
     [],
   );
 
@@ -147,10 +267,11 @@ function TabletProComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
   );
 
   const keys = useMemo(() => buildKeyboardLayout(25.4, 1.55, 0.16, KEYBOARD_ROWS, 0.58), []);
-
-  // 铰链支点：有键盘时抬升至底座上方并随倾角微微前移，无键盘时落在地面
-  const pivotY = withKeyboard ? 1.05 : 0.08;
-  const pivotZ = withKeyboard ? -8.6 + standAngle * 0.065 : 1.2;
+  const stand = useDisposable(
+    () => buildTabletStand({ standAngle, withKeyboard }),
+    [standAngle, withKeyboard],
+  );
+  const { pivotY, pivotZ } = stand;
 
   return (
     <group>
@@ -179,41 +300,37 @@ function TabletProComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
             position={[0, 0.56, 6.3]}
             receiveShadow
           />
-          {/* 背部悬浮式转轴与背板支撑 */}
+          {/* 背部悬臂转轴与刚性支撑臂（两端分别嵌入转轴桶与背板） */}
           <mesh
             geometry={kbHingeGeom}
             material={folioMat}
             rotation={[0, 0, Math.PI / 2]}
-            position={[0, 0.72, -9.9]}
+            position={[0, 0.78, -9.55]}
             castShadow
           />
-          <mesh
-            geometry={kbBackFlapGeom}
-            material={folioMat}
-            position={[0, 7.6, -10.2 - Math.sin(deg(standAngle)) * 4.5]}
-            rotation={[-deg(standAngle) * 0.85, 0, 0]}
-            castShadow
-            receiveShadow
-          />
+          {stand.supportGeom && (
+            <mesh geometry={stand.supportGeom} material={folioMat} castShadow receiveShadow />
+          )}
         </group>
       )}
 
-      {/* 无键盘时的极简折叠背撑 */}
-      {!withKeyboard && standAngle > 2 && (
-        <mesh
-          geometry={kickstandGeom}
-          material={folioMat}
-          position={[0, 5.4, pivotZ - 3.8 - Math.sin(deg(standAngle)) * 4.2]}
-          rotation={[deg(32), 0, 0]}
-          castShadow
-          receiveShadow
-        />
+      {/* 无键盘时的落地折叠背撑（最低点精确归零） */}
+      {!withKeyboard && stand.supportGeom && (
+        <mesh geometry={stand.supportGeom} material={folioMat} castShadow receiveShadow />
       )}
 
       {/* 平板主体（绕底边支点向后仰 standAngle） */}
       <group position={[0, pivotY, pivotZ]} rotation={[-deg(standAngle), 0, 0]}>
         <group position={[0, H / 2, 0]}>
           <mesh geometry={frameGeom} material={bodyMat} castShadow receiveShadow />
+          {/* 带镜头开孔的磁吸背板与机身刚性贴合，随平板同步倾仰 */}
+          <mesh
+            geometry={stand.backplateGeom}
+            material={folioMat}
+            position={[0, 0, BACKPLATE_Z]}
+            castShadow
+            receiveShadow
+          />
           <mesh
             geometry={bezelGeom}
             material={bezelMat}
@@ -276,9 +393,9 @@ function TabletProComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
             position={[W / 2 + 0.005, 0, 0]}
           />
 
-          {/* 侧吸手写笔（磁吸于横屏顶部长边） */}
+          {/* 侧吸手写笔（磁吸贴合于横屏顶部长边） */}
           {withPencil && (
-            <group position={[1.2, H / 2 + 0.44, 0]} rotation={[0, 0, Math.PI / 2]}>
+            <group position={[1.2, H / 2 + 0.4, 0]} rotation={[0, 0, Math.PI / 2]}>
               <mesh geometry={pencilGeoms[0]} material={pencilMat} castShadow receiveShadow />
               <mesh
                 geometry={pencilGeoms[1]}

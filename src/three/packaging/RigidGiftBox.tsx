@@ -24,7 +24,7 @@ const T = 0.28;
 const LID_W = 16.5;
 const LID_D = 12.5;
 const LID_H = 4.4;
-const LID_T = 0.26;
+const LID_T = 0.16;
 const TRAY_W = 14.9;
 const TRAY_D = 10.9;
 const TRAY_Y = 4.5;
@@ -100,13 +100,14 @@ export function RigidGiftBox({ params, slots }: ModelRenderProps): JSX.Element {
       bottom: new THREE.BoxGeometry(W, 0.3, D),
       frontBack: new THREE.BoxGeometry(W, BASE_H - 0.3, T),
       sides: new THREE.BoxGeometry(T, BASE_H - 0.3, D - T * 2),
-      collarFB: new THREE.BoxGeometry(15.1, 2.0, 0.2),
-      collarLR: new THREE.BoxGeometry(0.2, 2.0, 10.7),
+      collarFB: new THREE.BoxGeometry(15.44, 3.63, 0.27),
+      collarLR: new THREE.BoxGeometry(0.27, 3.63, 10.9),
       crease: new THREE.BoxGeometry(0.06, BASE_H - 0.06, 0.06),
       wellFB: new THREE.BoxGeometry(WELL_W, 0.8, 0.16),
       wellLR: new THREE.BoxGeometry(0.16, 0.8, WELL_D),
-      wellFloor: new THREE.BoxGeometry(WELL_W + 0.16, 0.14, WELL_D + 0.16),
-      pullTab: new THREE.BoxGeometry(1.1, 0.04, 0.7),
+      wellFloor: new THREE.BoxGeometry(WELL_W + 0.16, 0.14, WELL_D + 1.3),
+      pullTab: new THREE.BoxGeometry(0.85, 0.035, 1.0),
+      pullRise: new THREE.BoxGeometry(0.85, 1.02, 0.035),
     }),
     [],
   );
@@ -220,54 +221,57 @@ export function RigidGiftBox({ params, slots }: ModelRenderProps): JSX.Element {
     [1, 1],
   ];
 
+  const mats = {
+    fbF: [boxMat, boxMat, boxMat, boxMat, boxMat, innerMat],
+    fbB: [boxMat, boxMat, boxMat, boxMat, innerMat, boxMat],
+    sL: [innerMat, boxMat, boxMat, boxMat, boxMat, boxMat],
+    sR: [boxMat, innerMat, boxMat, boxMat, boxMat, boxMat],
+    lF: [boxMat, boxMat, boxMat, boxMat, boxMat, innerMat],
+    lB: [boxMat, boxMat, boxMat, boxMat, innerMat, boxMat],
+    lL: [innerMat, boxMat, boxMat, boxMat, boxMat, boxMat],
+    lR: [boxMat, innerMat, boxMat, boxMat, boxMat, boxMat],
+  };
+
   return (
     <group>
       {/* ── 下盒 ── */}
       <mesh geometry={baseParts.bottom} material={boxMat} position={[0, 0.15, 0]} castShadow receiveShadow />
       <mesh
         geometry={baseParts.frontBack}
-        material={boxMat}
+        material={mats.fbF}
         position={[0, 0.3 + (BASE_H - 0.3) / 2, D / 2 - T / 2]}
         castShadow
         receiveShadow
       />
       <mesh
         geometry={baseParts.frontBack}
-        material={boxMat}
+        material={mats.fbB}
         position={[0, 0.3 + (BASE_H - 0.3) / 2, -(D / 2 - T / 2)]}
         castShadow
         receiveShadow
       />
       <mesh
         geometry={baseParts.sides}
-        material={boxMat}
+        material={mats.sR}
         position={[W / 2 - T / 2, 0.3 + (BASE_H - 0.3) / 2, 0]}
         castShadow
         receiveShadow
       />
       <mesh
         geometry={baseParts.sides}
-        material={boxMat}
+        material={mats.sL}
         position={[-(W / 2 - T / 2), 0.3 + (BASE_H - 0.3) / 2, 0]}
         castShadow
         receiveShadow
       />
       {/* 下盒四角面纸包边折线 */}
-      {corners.map(([sx, sz]) => (
-        <mesh
-          key={`b-${sx}-${sz}`}
-          geometry={baseParts.crease}
-          material={creaseMat}
-          position={[sx * (W / 2 - 0.02), BASE_H / 2, sz * (D / 2 - 0.02)]}
-          rotation={[0, Math.PI / 4, 0]}
-        />
-      ))}
+      
 
       {/* 内衬卡口（上盖套合处） */}
-      <mesh geometry={baseParts.collarFB} material={innerMat} position={[0, 7.3, 5.45]} castShadow receiveShadow />
-      <mesh geometry={baseParts.collarFB} material={innerMat} position={[0, 7.3, -5.45]} castShadow receiveShadow />
-      <mesh geometry={baseParts.collarLR} material={innerMat} position={[7.45, 7.3, 0]} castShadow receiveShadow />
-      <mesh geometry={baseParts.collarLR} material={innerMat} position={[-7.45, 7.3, 0]} castShadow receiveShadow />
+      <mesh geometry={baseParts.collarFB} material={innerMat} position={[0, 6.525, 5.585]} castShadow receiveShadow />
+      <mesh geometry={baseParts.collarFB} material={innerMat} position={[0, 6.525, -5.585]} castShadow receiveShadow />
+      <mesh geometry={baseParts.collarLR} material={innerMat} position={[7.585, 6.525, 0]} castShadow receiveShadow />
+      <mesh geometry={baseParts.collarLR} material={innerMat} position={[-7.585, 6.525, 0]} castShadow receiveShadow />
 
       {/* 内衬卡纸与产品凹槽 */}
       <mesh geometry={trayGeo} material={innerMat} position={[0, TRAY_Y, 0]} receiveShadow />
@@ -276,63 +280,43 @@ export function RigidGiftBox({ params, slots }: ModelRenderProps): JSX.Element {
       <mesh geometry={baseParts.wellFB} material={wellMat} position={[0, TRAY_Y - 0.4, -WELL_D / 2]} />
       <mesh geometry={baseParts.wellLR} material={wellMat} position={[WELL_W / 2, TRAY_Y - 0.4, 0]} />
       <mesh geometry={baseParts.wellLR} material={wellMat} position={[-WELL_W / 2, TRAY_Y - 0.4, 0]} />
-      <mesh geometry={baseParts.wellFloor} material={wellMat} position={[0, TRAY_Y - 0.82, 0]} receiveShadow />
-      {/* 凹槽提手缎带 */}
-      <mesh
-        geometry={baseParts.pullTab}
-        material={pullMat}
-        position={[0, TRAY_Y - 0.32, -WELL_D / 2 + 0.28]}
-        rotation={[0.25, 0, 0]}
-      />
+      <mesh geometry={baseParts.wellFloor} material={wellMat} position={[0, TRAY_Y - 0.82, -0.55]} receiveShadow />
+      <mesh geometry={baseParts.pullRise} material={pullMat} position={[0, 4.23, -WELL_D / 2 - 0.18]} />
+      <mesh geometry={baseParts.pullTab} material={pullMat} position={[0, 4.74, -WELL_D / 2 - 0.48]} />
 
       {/* ── 上盖（随 lidLift 悬浮并微错开） ── */}
-      <group
-        position={[lidLift * 0.24, 5.0 + lidLift, -lidLift * 0.14]}
-        rotation={[
-          THREE.MathUtils.degToRad(lidLift * 0.55),
-          0,
-          THREE.MathUtils.degToRad(-lidLift * 0.85),
-        ]}
-      >
+      <group position={[0, 4.3 + lidLift, 0]}>
         <mesh geometry={lidParts.top} material={boxMat} position={[0, LID_H - 0.16, 0]} castShadow receiveShadow />
         <mesh
           geometry={lidParts.frontBack}
-          material={boxMat}
+          material={mats.lF}
           position={[0, (LID_H - 0.32) / 2, LID_D / 2 - LID_T / 2]}
           castShadow
           receiveShadow
         />
         <mesh
           geometry={lidParts.frontBack}
-          material={boxMat}
+          material={mats.lB}
           position={[0, (LID_H - 0.32) / 2, -(LID_D / 2 - LID_T / 2)]}
           castShadow
           receiveShadow
         />
         <mesh
           geometry={lidParts.sides}
-          material={boxMat}
+          material={mats.lR}
           position={[LID_W / 2 - LID_T / 2, (LID_H - 0.32) / 2, 0]}
           castShadow
           receiveShadow
         />
         <mesh
           geometry={lidParts.sides}
-          material={boxMat}
+          material={mats.lL}
           position={[-(LID_W / 2 - LID_T / 2), (LID_H - 0.32) / 2, 0]}
           castShadow
           receiveShadow
         />
         {/* 上盖四角包边折线 */}
-        {corners.map(([sx, sz]) => (
-          <mesh
-            key={`l-${sx}-${sz}`}
-            geometry={lidParts.crease}
-            material={creaseMat}
-            position={[sx * (LID_W / 2 - 0.02), LID_H / 2, sz * (LID_D / 2 - 0.02)]}
-            rotation={[0, Math.PI / 4, 0]}
-          />
-        ))}
+        
         {/* 上盖内衬（抬起后可见） */}
         <mesh
           geometry={lidParts.liner}

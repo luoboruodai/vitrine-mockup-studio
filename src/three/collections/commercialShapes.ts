@@ -110,6 +110,12 @@ export function roundedSlabGeometry(
   geo.translate(0, 0, -depth / 2);
   geo.computeBoundingBox();
   geo.computeBoundingSphere();
+  if (!geo.getIndex()) {
+    const n = geo.getAttribute('position').count;
+    const seq = new Uint32Array(n);
+    for (let i = 0; i < n; i++) seq[i] = i;
+    geo.setIndex(new THREE.BufferAttribute(seq, 1));
+  }
   return geo;
 }
 
@@ -295,9 +301,9 @@ function buildRingLoftGeometry(
       const c = idx(jn, i);
       if (p0 && p1) continue;
       if (p0) {
-        indices.push(a, d, c);
+        indices.push(a, c, d);
       } else if (p1) {
-        indices.push(a, b, d);
+        indices.push(a, d, b);
       } else {
         pushQuad(a, b, d, c);
       }
@@ -763,31 +769,35 @@ function perfumeLiquidGeometry(l: PerfumeLayout): THREE.BufferGeometry {
 
 /** 方形玻璃外盖（∩ 形截面绕 Y 回转：内顶中心极点 → 内壁 → 下沿 → 外壁 → 外顶中心极点） */
 function perfumeCapGeometry(l: PerfumeLayout): THREE.BufferGeometry {
-  const capBot = l.shoulderTopY + 0.06;
+  const collarY0 = l.neckTopY - 0.62;
+  const lipTopY = collarY0 - 0.004; // 内扣唇上表面承托金属卡扣圈底面（0.04mm 非共面装配隙）
+  const lipBotY = lipTopY - 0.12;
+  const rSocket = 1.96; // 圆形内腔：与卡扣圈外径 1.88 留 0.08cm 径向净隙
+  const rLip = 1.72; // 扣唇内孔避让瓶颈与肩顶圆角
+  const wOut = 4.7;
   const capTop = l.height + 0.45;
-  const capInnerCeil = l.height + 0.16; // 高于喷头最高面 0.16cm
-  const wOut = 4.9;
-  const wIn = 4.34; // 内壁半宽 2.17，对角内切距 2.055 > 金属卡扣圈外径 1.88
-  const b = 0.09;
-  const rOut = 0.72;
-  const rIn = 0.42;
+  const capInnerCeil = l.height + 0.16; // 高于按压头顶面 0.16cm
+  const b = 0.08;
+  const rOut = 0.68;
   const rings: LoftRing[] = [
     { y: capInnerCeil, w: 0, d: 0, r: 0 },
-    { y: capInnerCeil, w: wIn - 2 * b, d: wIn - 2 * b, r: Math.max(0.1, rIn - b) },
+    { y: capInnerCeil, w: (rSocket - b) * 2, d: (rSocket - b) * 2, r: rSocket - b },
   ];
   for (let k = 1; k <= 3; k++) {
     const a = (Math.PI / 2) * (k / 3);
-    const hw = wIn / 2 - b + b * Math.sin(a);
-    const y = capInnerCeil - b + b * Math.cos(a);
-    rings.push({ y, w: hw * 2, d: hw * 2, r: Math.max(0.1, rIn - b * (1 - Math.sin(a))) });
+    const rad = rSocket - b + b * Math.sin(a);
+    rings.push({ y: capInnerCeil - b + b * Math.cos(a), w: rad * 2, d: rad * 2, r: rad });
   }
-  rings.push({ y: capBot + b, w: wIn, d: wIn, r: rIn });
-  rings.push({ y: capBot, w: wIn + 2 * b, d: wIn + 2 * b, r: rIn + b });
-  rings.push({ y: capBot, w: wOut - 2 * b, d: wOut - 2 * b, r: rOut - b });
+  rings.push({ y: lipTopY, w: rSocket * 2, d: rSocket * 2, r: rSocket });
+  // 内扣唇顶面（向内收缩 → 法线 +Y 朝上托住卡扣圈底）
+  rings.push({ y: lipTopY, w: rLip * 2, d: rLip * 2, r: rLip });
+  rings.push({ y: lipBotY, w: rLip * 2, d: rLip * 2, r: rLip });
+  // 外底面与外方壳（内圈圆形、外轮廓方圆结合）
+  rings.push({ y: lipBotY, w: wOut - 2 * b, d: wOut - 2 * b, r: rOut - b });
   for (let k = 1; k <= 3; k++) {
     const a = (Math.PI / 2) * (k / 3);
     const hw = wOut / 2 - b + b * Math.sin(a);
-    const y = capBot + b - b * Math.cos(a);
+    const y = lipBotY + b - b * Math.cos(a);
     rings.push({ y, w: hw * 2, d: hw * 2, r: rOut - b * (1 - Math.sin(a)) });
   }
   rings.push({ y: capTop - b, w: wOut, d: wOut, r: rOut });
@@ -795,7 +805,7 @@ function perfumeCapGeometry(l: PerfumeLayout): THREE.BufferGeometry {
     const a = (Math.PI / 2) * (k / 3);
     const hw = wOut / 2 - b + b * Math.cos(a);
     const y = capTop - b + b * Math.sin(a);
-    rings.push({ y, w: hw * 2, d: hw * 2, r: rOut - b * (1 - Math.sin(a)) });
+    rings.push({ y, w: hw * 2, d: hw * 2, r: rOut - b * (1 - Math.cos(a)) });
   }
   rings.push({ y: capTop, w: wOut - 2 * b, d: wOut - 2 * b, r: rOut - b });
   rings.push({ y: capTop, w: 0, d: 0, r: 0 });
@@ -828,7 +838,10 @@ export function buildPerfumeParts(params: Record<string, unknown>): ModelPartSpe
   const collar = annularRingGeometry(1.6, 1.88, collarY0, collarY1, 0.05, 80);
   parts.push({ key: 'collar', geometry: collar, materialKey: 'metal', castShadow: true, receiveShadow: true });
 
-  const stepDisk = beveledDiskGeometry(1.46, collarY1 - 0.05, collarY1 + 0.35, 0.04, 72);
+  // 泵头金属封盖底座：落于玻璃瓶口顶面并嵌入卡扣圈内壁，支撑整个喷头叠层
+  const ferrule = beveledDiskGeometry(1.66, l.neckTopY + 0.005, collarY1 + 0.12, 0.035, 72);
+  parts.push({ key: 'ferrule', geometry: ferrule, materialKey: 'metal', castShadow: true, receiveShadow: true });
+  const stepDisk = beveledDiskGeometry(1.46, collarY1 + 0.02, collarY1 + 0.35, 0.04, 72);
   parts.push({ key: 'stepDisk', geometry: stepDisk, materialKey: 'metal', castShadow: true, receiveShadow: true });
 
   const actTop = l.height;
@@ -845,8 +858,8 @@ export function buildPerfumeParts(params: Record<string, unknown>): ModelPartSpe
   bezel.translate(0, nozzleY, 1.54);
   parts.push({ key: 'nozzleBezel', geometry: bezel, materialKey: 'metal', castShadow: false });
 
-  const hole = new THREE.CircleGeometry(0.11, 28);
-  hole.translate(0, nozzleY, 1.545);
+  const hole = new THREE.CircleGeometry(0.1, 28);
+  hole.translate(0, nozzleY, 1.538);
   parts.push({ key: 'nozzleHole', geometry: hole, materialKey: 'dark', castShadow: false });
 
   if (l.withCap) {
@@ -928,6 +941,15 @@ function normalizeMinYToZero(parts: ModelPartSpec[]): ModelPartSpec[] {
 }
 
 function finalizeParts(parts: ModelPartSpec[]): ModelPartSpec[] {
+  for (const p of parts) {
+    const g = p.geometry;
+    if (!g.getIndex()) {
+      const n = g.getAttribute('position').count;
+      const seq = new Uint32Array(n);
+      for (let i = 0; i < n; i++) seq[i] = i;
+      g.setIndex(new THREE.BufferAttribute(seq, 1));
+    }
+  }
   return normalizeMinYToZero(parts);
 }
 
@@ -936,7 +958,7 @@ function finalizeParts(parts: ModelPartSpec[]): ModelPartSpec[] {
 export const BAG_SLOT_ASPECT = 0.8; // 4:5
 const BAG_PAPER_T = 0.14; // 纸张实厚 0.14cm
 const BAG_ROPE_R = 0.22;
-const BAG_HANDLE_EXIT_RAD = (22 * Math.PI) / 180; // 出孔切向相对气眼外法线上扬 22°，绳/带截面全程留在环孔净径内
+const BAG_HANDLE_EXIT_RAD = (12 * Math.PI) / 180; // 出孔切向相对气眼外法线上扬 22°，绳/带截面全程留在环孔净径内
 const BAG_HANDLE_TAIL_T = 0.04; // 孔内直线穿绳段占曲线参数首尾比例
 
 interface BagLayout {
@@ -1058,7 +1080,11 @@ class HandleArchCurve extends THREE.Curve<THREE.Vector3> {
     this.apex = apex;
     this.m0Left = m0Left;
     this.mApex = mApex;
+
     this.m0Right = m0Right;
+    const tailSpan = 0.5 - BAG_HANDLE_TAIL_T;
+    this.m0Left.copy(leftHole).sub(leftIn).multiplyScalar(tailSpan / BAG_HANDLE_TAIL_T);
+    this.m0Right.copy(rightIn).sub(rightHole).multiplyScalar(tailSpan / BAG_HANDLE_TAIL_T);
   }
 
   private static hermite(
@@ -1237,7 +1263,6 @@ function bagHandleParts(l: BagLayout, side: 1 | -1, out: ModelPartSpec[], tag: s
   const torusMajor = 0.46;
   const torusTube = 0.135;
   const sGrommetCenter = BAG_PAPER_T * 0.5 + 0.06 + torusTube; // 环底高于纸面 0.06（高于印刷层 0.03）
-  const sInnerStripFace = -(BAG_PAPER_T * 0.5) - 0.09;
 
   // 气眼位置沿法向贴合纸面：计算与气眼中心同法向的支撑点
   const holeFrames: { m: THREE.Vector3; n: THREE.Vector3 }[] = [];
@@ -1258,11 +1283,12 @@ function bagHandleParts(l: BagLayout, side: 1 | -1, out: ModelPartSpec[], tag: s
     eyelet.computeBoundingBox();
     out.push({ key: `eyelet-${tag}-${sx}`, geometry: eyelet, materialKey: 'grommet', castShadow: true, receiveShadow: true });
 
-    const washer = new THREE.CylinderGeometry(0.56, 0.56, 0.08, 36);
+    const washer = annularRingGeometry(0.28, 0.62, -0.035, 0.035, 0.012, 40);
     washer.rotateX(Math.PI / 2);
     washer.applyQuaternion(q);
-    const sWasherCenter = sInnerStripFace - 0.03 - 0.04;
-    const pWash = m.clone().addScaledVector(n, sWasherCenter);
+    const exitLocal = n.clone().multiplyScalar(Math.cos(BAG_HANDLE_EXIT_RAD)).addScaledVector(new THREE.Vector3(0, 1, 0), Math.sin(BAG_HANDLE_EXIT_RAD)).normalize();
+    const tWash = (sGrommetCenter - (-0.111)) / Math.cos(BAG_HANDLE_EXIT_RAD);
+    const pWash = m.clone().addScaledVector(n, sGrommetCenter).addScaledVector(exitLocal, -tWash);
     washer.translate(pWash.x, pWash.y, pWash.z);
     washer.computeBoundingBox();
     out.push({ key: `washer-${tag}-${sx}`, geometry: washer, materialKey: 'grommet', castShadow: false, receiveShadow: true });
@@ -1283,7 +1309,7 @@ function bagHandleParts(l: BagLayout, side: 1 | -1, out: ModelPartSpec[], tag: s
   const dL = exitDir(leftFrame.n);
   const dR = exitDir(rightFrame.n);
   // 内端收在纸层厚度与内衬之间（s = -0.04，外侧不可见，也不触碰垫片/内衬）
-  const tailIn = (sGrommetCenter - (-(BAG_PAPER_T * 0.5) + 0.03)) / Math.cos(BAG_HANDLE_EXIT_RAD);
+  const tailIn = (sGrommetCenter + 0.48) / Math.cos(BAG_HANDLE_EXIT_RAD); // 内端深入腔内绳结，不卡在纸层中
   const leftIn = leftHole.clone().addScaledVector(dL, -tailIn);
   const rightIn = rightHole.clone().addScaledVector(dR, -tailIn);
   const zApex = (leftHole.z + rightHole.z) * 0.5 + side * (isRope ? 2.8 : 3.2); // 拱顶外弓平面
@@ -1319,6 +1345,24 @@ function bagHandleParts(l: BagLayout, side: 1 | -1, out: ModelPartSpec[], tag: s
   hGeo.computeBoundingBox();
   hGeo.computeBoundingSphere();
   out.push({ key: `handle-${tag}`, geometry: hGeo, materialKey: 'handle', castShadow: true, receiveShadow: true });
+
+  // 腔内绳结 / 缎带止滑垫：覆盖提手内端开口并抵在气眼垫圈内侧
+  for (const [sx, innerPt, dir] of [[-1, leftIn, dL], [1, rightIn, dR]] as const) {
+    let stopGeo: THREE.BufferGeometry;
+    if (isRope) {
+      stopGeo = new THREE.SphereGeometry(0.25, 20, 14);
+    } else {
+      stopGeo = roundedSlabGeometry(1.6, 0.42, 0.12, 0.22, 0.03);
+      const ex = new THREE.Vector3(1, 0, 0);
+      const ey = dir.clone().normalize();
+      const ez = new THREE.Vector3().crossVectors(ex, ey).normalize();
+      ex.crossVectors(ey, ez).normalize();
+      stopGeo.applyMatrix4(new THREE.Matrix4().makeBasis(ex, ey, ez));
+    }
+    stopGeo.translate(innerPt.x, innerPt.y, innerPt.z);
+    stopGeo.computeBoundingBox();
+    out.push({ key: `handle-stop-${tag}-${sx}`, geometry: stopGeo, materialKey: 'handle', castShadow: true, receiveShadow: true });
+  }
 }
 
 export function buildShoppingBagParts(params: Record<string, unknown>): ModelPartSpec[] {
@@ -1368,7 +1412,7 @@ export function buildShoppingBagParts(params: Record<string, unknown>): ModelPar
     const stripSurf = subSurface(mid, undefined, 0.1, 0.9, (l.bodyH - 2.9) / l.bodyH, (l.bodyH - 0.25) / l.bodyH);
     const strip = normalOffsetShellGeometry({
       mid: stripSurf.mid,
-      offset: -BAG_PAPER_T * 0.5 - 0.09,
+      offset: -BAG_PAPER_T * 0.5 - 0.056,
       thickness: 0.05,
       segX: 24,
       segY: 4,

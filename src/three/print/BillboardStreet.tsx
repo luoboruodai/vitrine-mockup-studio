@@ -58,7 +58,7 @@ function BillboardStreetComponent({ params, slots }: ModelRenderProps) {
       new THREE.BoxGeometry(WALL_W, WALL_H, WALL_D),
       new THREE.BoxGeometry(WALL_W + 3.2, 3.2, WALL_D + 3.2),
       new THREE.BoxGeometry(WALL_W + 1.6, 4.2, WALL_D + 1.8),
-      new THREE.BoxGeometry(0.28, WALL_H - 6, 0.3), // 伸缩缝
+      new THREE.BoxGeometry(0.32, WALL_H - 10, 0.05), // 伸缩缝（嵌平细缝，避免凸条横穿灯箱）
     ],
     [],
   );
@@ -78,12 +78,14 @@ function BillboardStreetComponent({ params, slots }: ModelRenderProps) {
 
   // 排布海报：支持重叠、微歪与撕角翘起
   const placements = useMemo<PosterPlacement[]>(() => {
-    const innerZ = frontZ + 0.22;
+    // 背板托盘顶面位于 frontZ + 0.27；单张纸 Z 包络厚约 0.145cm，层间 0.17cm 步长保证任意 overlap 下上层最低面恒高于下层最高面
+    const innerZ = frontZ + 0.34;
+    const layerZ = (i: number) => innerZ + i * 0.17;
     if (layout === 'single') {
       const h = FRAME_H - 2.4;
       const w = h * POSTER_ASPECT;
       return [
-        { slot: 'ad1', x: 0, y: frameY, z: innerZ + 0.04, w, h, rotZ: DEG(-0.4), peelCorner: 'tr' },
+        { slot: 'ad1', x: 0, y: frameY, z: layerZ(0), w, h, rotZ: DEG(-0.4), peelCorner: 'tr' },
       ];
     }
     if (layout === 'quad') {
@@ -92,10 +94,10 @@ function BillboardStreetComponent({ params, slots }: ModelRenderProps) {
       const gapX = w * 0.5 + 1.6 - overlap * 4.8;
       const gapY = h * 0.5 + 0.9 - overlap * 2.6;
       return [
-        { slot: 'ad1', x: -gapX, y: frameY + gapY, z: innerZ + 0.03, w, h, rotZ: DEG(-1.1), peelCorner: 'tr' },
-        { slot: 'ad2', x: gapX, y: frameY + gapY, z: innerZ + 0.08, w, h, rotZ: DEG(0.8), peelCorner: 'bl' },
-        { slot: 'ad3', x: -gapX, y: frameY - gapY, z: innerZ + 0.05, w, h, rotZ: DEG(0.9), peelCorner: 'br' },
-        { slot: 'ad4', x: gapX, y: frameY - gapY, z: innerZ + 0.11, w, h, rotZ: DEG(-0.7), peelCorner: 'tr' },
+        { slot: 'ad1', x: -gapX, y: frameY + gapY, z: layerZ(0), w, h, rotZ: DEG(-1.1), peelCorner: 'tr' },
+        { slot: 'ad2', x: gapX, y: frameY + gapY, z: layerZ(1), w, h, rotZ: DEG(0.8), peelCorner: 'bl' },
+        { slot: 'ad3', x: -gapX, y: frameY - gapY, z: layerZ(2), w, h, rotZ: DEG(0.9), peelCorner: 'br' },
+        { slot: 'ad4', x: gapX, y: frameY - gapY, z: layerZ(3), w, h, rotZ: DEG(-0.7), peelCorner: 'tr' },
       ];
     }
     // 默认双联
@@ -103,8 +105,8 @@ function BillboardStreetComponent({ params, slots }: ModelRenderProps) {
     const w = h * POSTER_ASPECT;
     const dx = w * 0.5 + 2.8 - overlap * 11.5;
     return [
-      { slot: 'ad1', x: -dx, y: frameY, z: innerZ + 0.04, w, h, rotZ: DEG(-0.6), peelCorner: 'tr' },
-      { slot: 'ad2', x: dx, y: frameY, z: innerZ + 0.09, w, h, rotZ: DEG(0.7), peelCorner: 'bl' },
+      { slot: 'ad1', x: -dx, y: frameY, z: layerZ(0), w, h, rotZ: DEG(-0.6), peelCorner: 'tr' },
+      { slot: 'ad2', x: dx, y: frameY, z: layerZ(1), w, h, rotZ: DEG(0.7), peelCorner: 'bl' },
     ];
   }, [layout, overlap, frontZ]);
 
@@ -126,8 +128,8 @@ function BillboardStreetComponent({ params, slots }: ModelRenderProps) {
             if (pl.peelCorner === 'tr') dist = Math.hypot(nx - 1, ny - 1);
             else if (pl.peelCorner === 'bl') dist = Math.hypot(nx + 1, ny + 1);
             else dist = Math.hypot(nx - 1, ny + 1);
-            const peel = Math.pow(Math.max(0, 1 - dist / 0.48), 2.2) * (1.1 + idx * 0.25);
-            const ripple = 0.06 * Math.sin(nx * 3.2 + idx) * Math.cos(ny * 2.6);
+            const peel = Math.pow(Math.max(0, 1 - dist / 0.42), 2.2) * (0.06 + idx * 0.01);
+            const ripple = 0.015 * Math.sin(nx * 3.2 + idx) * Math.cos(ny * 2.6);
             return [0, 0, peel + ripple];
           },
         }),
@@ -244,12 +246,12 @@ function BillboardStreetComponent({ params, slots }: ModelRenderProps) {
       <mesh
         geometry={jointGeo}
         material={jointMat}
-        position={[-WALL_W * 0.36, WALL_H * 0.5, frontZ + 0.04]}
+        position={[-WALL_W * 0.44, WALL_H * 0.5, frontZ + 0.005]}
       />
       <mesh
         geometry={jointGeo}
         material={jointMat}
-        position={[WALL_W * 0.36, WALL_H * 0.5, frontZ + 0.04]}
+        position={[WALL_W * 0.44, WALL_H * 0.5, frontZ + 0.005]}
       />
 
       {/* 金属边框广告位 */}

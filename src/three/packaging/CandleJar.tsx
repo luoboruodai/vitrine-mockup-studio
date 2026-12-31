@@ -58,16 +58,13 @@ function buildWax(): THREE.Vector2[] {
 /** 杯盖剖面（顶部微倒角，底部内收卡口） */
 function buildLid(): THREE.Vector2[] {
   return new Profile()
-    .moveTo(0, 0.08)
-    .lineTo(3.86, 0.08)
-    .lineTo(3.86, 0)
-    .lineTo(LID_R - 0.06, 0)
-    .quadTo(LID_R, 0.02, LID_R, 0.14, 6)
-    .lineTo(LID_R, LID_H - 0.14)
-    .quadTo(LID_R, LID_H, LID_R - 0.14, LID_H, 6)
-    .lineTo(0, LID_H)
-    .points();
+    .moveTo(0, 0).lineTo(3.58, 0).quadTo(3.66, 0, 3.66, 0.08, 5)
+    .lineTo(3.66, 0.45).lineTo(LID_R - 0.08, 0.45)
+    .quadTo(LID_R, 0.45, LID_R, 0.53, 6).lineTo(LID_R, 1.28)
+    .quadTo(LID_R, 1.42, LID_R - 0.14, 1.42, 6).lineTo(0, 1.42).points();
 }
+
+const LID_LEDGE_Y = 0.45;
 
 export function CandleJar({ params, slots }: ModelRenderProps): JSX.Element {
   const vesselMaterial = strParam(params, 'vesselMaterial', 'amber-glass');
@@ -81,18 +78,31 @@ export function CandleJar({ params, slots }: ModelRenderProps): JSX.Element {
 
   const vesselGeo = useDisposable(() => latheGeometry(buildVesselFull(), 64), []);
   const waxGeo = useDisposable(() => latheGeometry(buildWax(), 48), []);
-  const lidGeo = useDisposable(() => {
-    const geo = latheGeometry(buildLid(), 64);
-    geo.translate(0, -LID_H / 2, 0);
-    return geo;
-  }, []);
+  const lidGeo = useDisposable(() => latheGeometry(buildLid(), 64), []);
+  const lidPlacement = useMemo(() => {
+    const rotZ = -(Math.PI / 2 - LEAN_ANGLE);
+    const m = new THREE.Matrix4().makeRotationZ(rotZ);
+    const p = lidGeo.getAttribute('position') as THREE.BufferAttribute;
+    let minY = Infinity;
+    const local: THREE.Vector3[] = [];
+    const v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m); local.push(v.clone()); minY = Math.min(minY, v.y); }
+    const posY = -minY, clearR = JAR_R + 0.03;
+    let posX = 0;
+    for (const q of local) {
+      const wy = q.y + posY;
+      if (wy > JAR_H + 0.02 || Math.abs(q.z) >= clearR) continue;
+      posX = Math.max(posX, Math.sqrt(clearR * clearR - q.z * q.z) - q.x);
+    }
+    return { flat: [0, JAR_H - LID_LEDGE_Y + 0.008, 0] as [number, number, number], leanPos: [posX, posY, 0] as [number, number, number], rotZ };
+  }, [lidGeo]);
 
   const wickGeo = useDisposable(() => {
     const curve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0, 7.94, 0),
       new THREE.Vector3(0.01, 8.5, 0.01),
-      new THREE.Vector3(0.06, 8.94, 0.02),
-      new THREE.Vector3(0.15, 9.2, 0.04),
+      new THREE.Vector3(0.05, 8.6, 0.015),
+      new THREE.Vector3(0.1, 8.78, 0.03),
     ]);
     return new THREE.TubeGeometry(curve, 20, 0.055, 8, false);
   }, []);
@@ -147,8 +157,6 @@ export function CandleJar({ params, slots }: ModelRenderProps): JSX.Element {
   }, [lidStyle]);
 
   // 斜靠时让杯盖最低点恰落在地面 y=0，上沿轻靠杯壁
-  const leanLift = LID_R * Math.cos(LEAN_ANGLE) + (LID_H / 2) * Math.sin(LEAN_ANGLE);
-  const leanOffsetX = JAR_R + LID_R * Math.sin(LEAN_ANGLE) + (LID_H / 2) * Math.cos(LEAN_ANGLE) - 0.08;
 
   return (
     <group>
@@ -158,7 +166,7 @@ export function CandleJar({ params, slots }: ModelRenderProps): JSX.Element {
       <mesh geometry={waxGeo} material={waxMat} castShadow={!isGlass} receiveShadow renderOrder={isGlass ? 1 : 0} />
       {/* 烛芯与焦化顶端 */}
       <mesh geometry={wickGeo} material={wickMat} castShadow />
-      <mesh geometry={wickTipGeo} material={tipMat} position={[0.16, 9.22, 0.045]} />
+      <mesh geometry={wickTipGeo} material={tipMat} position={[0.1, 8.8, 0.03]} />
 
       {/* 杯身正面弧形标签 */}
       <WrapLabel
@@ -172,25 +180,9 @@ export function CandleJar({ params, slots }: ModelRenderProps): JSX.Element {
       />
 
       {/* 木盖 / 黑铁盖：斜靠杯旁或平放杯口 */}
-      {lidStyle !== 'none' &&
-        (lidLean ? (
-          <mesh
-            geometry={lidGeo}
-            material={lidMat}
-            position={[leanOffsetX, leanLift, 0.35]}
-            rotation={[0, 0, -(Math.PI / 2 - LEAN_ANGLE)]}
-            castShadow
-            receiveShadow
-          />
-        ) : (
-          <mesh
-            geometry={lidGeo}
-            material={lidMat}
-            position={[0, JAR_H + LID_H / 2, 0]}
-            castShadow
-            receiveShadow
-          />
-        ))}
+      {lidStyle !== 'none' && (
+        <mesh geometry={lidGeo} material={lidMat} position={lidLean ? lidPlacement.leanPos : lidPlacement.flat} rotation={[0, 0, lidLean ? lidPlacement.rotZ : 0]} castShadow receiveShadow />
+      )}
     </group>
   );
 }

@@ -177,6 +177,41 @@ export function getFiberPaperTexture(baseHex: string, fiberHex: string, size = 5
  * 瓦楞纸切口纹理（灰度，供材质 color 染色）：
  * 上下两条面纸 + 中间正弦波形瓦楞芯，贴在飞机盒侧壁的裁切边上。
  */
+export function getPaperRoughnessTexture(size = 256): THREE.CanvasTexture {
+  return cached('paper-rough-' + size, () => {
+    const { canvas, ctx } = createCanvas(size, size);
+    const rng = makeRng(55231);
+    const img = ctx.createImageData(size, size);
+    for (let i = 0; i < size * size; i++) {
+      const v = Math.round(226 + rng() * 28);
+      img.data[i * 4] = v; img.data[i * 4 + 1] = v; img.data[i * 4 + 2] = v; img.data[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    return toTexture(canvas, { repeat: [4, 4] });
+  });
+}
+
+export function getWoodNormalTexture(key: string): THREE.CanvasTexture {
+  return cached('wood-normal-' + key, () => {
+    const size = 256;
+    const { canvas, ctx } = createCanvas(size, size);
+    ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, size, size);
+    const rng = makeRng(7719);
+    for (let i = 0; i < 180; i++) {
+      const y0 = (i / 180) * size, v = rng() > 0.5 ? 175 : 82;
+      ctx.strokeStyle = 'rgba(' + v + ',' + v + ',' + v + ',0.35)';
+      ctx.lineWidth = 0.7 + rng() * 1.8;
+      ctx.beginPath();
+      for (let x = 0; x <= size; x += 4) {
+        const y = y0 + Math.sin((x / size) * Math.PI * 4 + i) * 2.2;
+        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    return toTexture(heightCanvasToNormal(canvas, 1.5), { repeat: [1, 1] });
+  });
+}
+
 export function getCorrugatedEdgeTexture(): THREE.CanvasTexture {
   return cached('corrugated-edge', () => {
     const w = 512;
@@ -269,7 +304,7 @@ export function getCondensationMaps(size = 512): CondensationMaps {
 
   ctx.fillStyle = '#000000';
   ctx.fillRect(0, 0, size, size);
-  rctx.fillStyle = '#c8c8c8';
+  rctx.fillStyle = '#ffffff';
   rctx.fillRect(0, 0, size, size);
 
   const drawDrop = (x: number, y: number, r: number, stretchY: number): void => {
@@ -290,9 +325,9 @@ export function getCondensationMaps(size = 512): CondensationMaps {
     ctx.fill();
 
     const rg = rctx.createRadialGradient(0, 0, 0, 0, 0, r);
-    rg.addColorStop(0, 'rgba(10,10,10,1)');
-    rg.addColorStop(0.82, 'rgba(22,22,22,0.95)');
-    rg.addColorStop(1, 'rgba(200,200,200,0)');
+    rg.addColorStop(0, 'rgba(42,42,42,1)');
+    rg.addColorStop(0.78, 'rgba(70,70,70,0.95)');
+    rg.addColorStop(1, 'rgba(255,255,255,0)');
     rctx.fillStyle = rg;
     rctx.beginPath();
     rctx.arc(0, 0, r, 0, Math.PI * 2);

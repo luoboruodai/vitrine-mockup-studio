@@ -7,8 +7,8 @@ import { useMemo, type JSX } from 'react';
 import * as THREE from 'three';
 import type { ModelDefinition, ModelRenderProps } from '@/types/scene';
 import { useDisposable } from './shared/hooks';
-import { ceramicMaterial, glassMaterial, metalMaterial, mixHex, plasticMaterial, woodMaterial } from './shared/materials';
-import { strParam } from './shared/params';
+import { ceramicMaterial, glassMaterial, metalMaterial, mixHex, plasticMaterial, slotSurfaceMaterial, woodMaterial } from './shared/materials';
+import { readSlot, strParam } from './shared/params';
 import { Profile, latheGeometry } from './shared/profile';
 import { SlotPlane } from './shared/SlotPlane';
 import { WrapLabel } from './shared/WrapLabel';
@@ -54,21 +54,48 @@ function buildCream(): THREE.Vector2[] {
 
 function buildLid(domed: boolean): THREE.Vector2[] {
   const p = new Profile()
-    .moveTo(0, 3.54)
-    .lineTo(3.2, 3.54)
-    .quadTo(LID_R, 3.56, LID_R, 3.66, 6);
+    .moveTo(0, 3.66).lineTo(3.08, 3.66).lineTo(3.08, 3.38).lineTo(3.2, 3.38)
+    .quadTo(LID_R, 3.4, LID_R, 3.5, 6);
   if (domed) {
-    return p
-      .lineTo(LID_R, 4.58)
-      .quadTo(LID_R, 4.82, 3.04, 4.86, 10)
-      .cubicTo(2.25, 4.93, 1.05, 5.06, 0, 5.06, 20)
-      .points();
+    return p.lineTo(LID_R, 4.58).quadTo(LID_R, 4.82, 3.04, 4.86, 10)
+      .cubicTo(2.25, 4.93, 1.05, 5.06, 0, 5.06, 20).points();
   }
-  return p
-    .lineTo(LID_R, 4.86)
-    .quadTo(LID_R, 5.0, 3.12, 5.0, 8)
-    .lineTo(0, 5.0)
-    .points();
+  return p.lineTo(LID_R, 4.86).quadTo(LID_R, 5.0, 3.12, 5.0, 8).lineTo(0, 5.0).points();
+}
+
+function lidTopArtGeometry(domed: boolean): THREE.BufferGeometry {
+  const rMax = 2.92;
+  if (!domed) {
+    const g = new THREE.CircleGeometry(2.95, 64);
+    g.rotateX(-Math.PI / 2);
+    g.translate(0, 5.014, 0);
+    return g;
+  }
+  const curve = new THREE.CubicBezierCurve(
+    new THREE.Vector2(3.04, 4.86), new THREE.Vector2(2.25, 4.93), new THREE.Vector2(1.05, 5.06), new THREE.Vector2(0, 5.06),
+  );
+  const yAtR = (r: number): number => {
+    let lo = 0, hi = 1;
+    for (let k = 0; k < 18; k++) {
+      const mid = (lo + hi) * 0.5;
+      if (curve.getPoint(mid).x > r) lo = mid; else hi = mid;
+    }
+    return curve.getPoint((lo + hi) * 0.5).y + 0.014;
+  };
+  const prof: THREE.Vector2[] = [];
+  for (let i = 0; i <= 24; i++) { const r = rMax * (1 - i / 24); prof.push(new THREE.Vector2(r, yAtR(r))); }
+  const geo = new THREE.LatheGeometry(prof, 64);
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / (2 * rMax) + 0.5, -pos.getZ(i) / (2 * rMax) + 0.5);
+  return geo;
+}
+
+function LidTopArtwork({ domed, color, slot }: { domed: boolean; color: string; slot: ModelRenderProps['slots'][string] | undefined }): JSX.Element {
+  const view = readSlot(slot ? { s: slot } : {}, 's');
+  const geometry = useDisposable(() => lidTopArtGeometry(domed), [domed]);
+  const material = useDisposable(() => slotSurfaceMaterial({ texture: view.texture, roughness: domed ? 0.32 : 0.38, metalness: 0, fallbackColor: color }), [view.texture, domed, color]);
+  return <mesh geometry={geometry} material={material} />;
 }
 
 export function CreamJar({ params, slots }: ModelRenderProps): JSX.Element {
@@ -85,8 +112,8 @@ export function CreamJar({ params, slots }: ModelRenderProps): JSX.Element {
   const jarGeo = useDisposable(() => latheGeometry(buildJarFull(), 64), []);
   const creamGeo = useDisposable(() => latheGeometry(buildCream(), 48), []);
   const lidGeo = useDisposable(() => latheGeometry(buildLid(domed), 64), [domed]);
-  const threadGeo = useDisposable(() => new THREE.TorusGeometry(3.04, 0.045, 10, 64), []);
-  const grooveGeo = useDisposable(() => new THREE.TorusGeometry(3.27, 0.022, 8, 64), []);
+  const threadGeo = useDisposable(() => new THREE.TorusGeometry(3.005, 0.035, 10, 64), []);
+  const grooveGeo = useDisposable(() => new THREE.TorusGeometry(LID_R + 0.001, 0.009, 8, 72), []);
   const sealGeo = useDisposable(() => new THREE.CylinderGeometry(2.82, 2.82, 0.07, 48), []);
   const tabGeo = useDisposable(() => new THREE.CylinderGeometry(0.36, 0.36, 0.05, 24, 1, false, -Math.PI / 2, Math.PI), []);
 
@@ -150,12 +177,12 @@ export function CreamJar({ params, slots }: ModelRenderProps): JSX.Element {
 
       {/* 罐内膏体与内盖垫片（透过玻璃/亚克力可见） */}
       {isTransparent && <mesh geometry={creamGeo} material={creamMat} renderOrder={1} />}
-      <mesh geometry={sealGeo} material={sealMat} position={[0, 3.32, 0]} renderOrder={2} />
+      <mesh geometry={sealGeo} material={sealMat} position={[0, 3.625, 0]} renderOrder={2} />
       <mesh
         geometry={tabGeo}
         material={sealMat}
-        position={[0, 3.36, 2.5]}
-        rotation={[0, 0, -0.35]}
+        position={[0, 3.57, 2.3]}
+        rotation={[0, 0, 0]}
         renderOrder={2}
       />
 
@@ -171,19 +198,9 @@ export function CreamJar({ params, slots }: ModelRenderProps): JSX.Element {
       />
 
       {/* 罐口分模缝 + 旋盖（平顶 / 微拱） */}
-      <mesh geometry={grooveGeo} material={grooveMat} position={[0, 3.52, 0]} rotation={[Math.PI / 2, 0, 0]} />
+      <mesh geometry={grooveGeo} material={grooveMat} position={[0, 3.39, 0]} rotation={[Math.PI / 2, 0, 0]} />
       <mesh geometry={lidGeo} material={lidMat} castShadow receiveShadow />
-      <SlotPlane
-        slot={slots.lidTop}
-        width={5.9}
-        height={5.9}
-        circle
-        position={[0, (domed ? 5.06 : 5.0) + 0.014, 0]}
-        rotation={[-Math.PI / 2, 0, 0]}
-        fallbackColor={lidColor}
-        roughness={lidFinish === 'metal' ? 0.24 : 0.55}
-        metalness={lidFinish === 'metal' ? 0.85 : 0}
-      />
+      <LidTopArtwork domed={domed} color={lidColor} slot={slots.lidTop} />
     </group>
   );
 }

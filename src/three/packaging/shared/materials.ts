@@ -11,6 +11,8 @@ import * as THREE from 'three';
 import {
   getFiberPaperTexture,
   getPaperGrainTexture,
+  getPaperRoughnessTexture,
+  getWoodNormalTexture,
   getSpeckleTexture,
   getWoodTexture,
 } from './textures';
@@ -190,9 +192,10 @@ export interface PaperOptions {
 
 export function paperMaterial(opts: PaperOptions): THREE.MeshPhysicalMaterial {
   const mat = new THREE.MeshPhysicalMaterial({
+    roughnessMap: getPaperRoughnessTexture(256),
     color: new THREE.Color(opts.fiberHex ? '#ffffff' : opts.color),
     metalness: 0,
-    roughness: opts.roughness ?? 0.86,
+    roughness: Math.min(1, (opts.roughness ?? 0.86) / (240 / 255)),
     envMapIntensity: 0.7,
     sheen: 0.12,
     sheenRoughness: 0.85,
@@ -214,6 +217,8 @@ export function woodMaterial(baseHex: string, grainHex: string, roughness = 0.48
     map: getWoodTexture(baseHex, grainHex),
     metalness: 0,
     roughness,
+    normalMap: getWoodNormalTexture(baseHex + grainHex),
+    normalScale: new THREE.Vector2(0.22, 0.22),
     clearcoat: 0.2,
     clearcoatRoughness: 0.42,
     envMapIntensity: 0.9,

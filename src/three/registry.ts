@@ -6,7 +6,7 @@
  *   - print/       → PRINT_MODELS: ModelDefinition[]
  *   - packaging/   → PACKAGING_MODELS: ModelDefinition[]
  *   - apparel/     → APPAREL_MODELS: ModelDefinition[] 与 SET_MODELS: ModelDefinition[]
- *   - collections/ → COLLECTION_MODELS（既有 4 款 + 1.3.0 商业 4 款 + 复古 CRT 一体机与棉纸双折文件夹 2 款）
+ *   - collections/ → COLLECTION_MODELS（既有 4 款 + 1.3.0 商业 4 款 + 复古 CRT/棉纸文件夹 2 款 + 1.5.0 陶瓷马克杯/街头灯箱/护肤礼盒 3 款）
  */
 
 import type { ModelDefinition, MockupCategory, ParamBag } from '@/types/scene';
@@ -59,7 +59,10 @@ export {
   COMMERCIAL_GEOMETRY_INFO,
   NEW_COMMERCIAL_MODEL_IDS,
   NEW_RETRO_FOLDER_MODEL_IDS,
+  NEW_EXTRA_MODEL_IDS,
+  EXTRA_GEOMETRY_INFO,
   computeCommercialBounds,
+  computeExtraMockupBounds,
   computeRetroFolderBounds,
 } from './collections';
 export type { CollectionGeometryInfo, LocalBounds } from './collections';

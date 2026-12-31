@@ -34,8 +34,8 @@ function buildDustFlapGeometry(W: number, H: number): THREE.ExtrudeGeometry {
   const h = H - 0.55;
   const chamfer = Math.min(1.2, h * 0.45);
   const s = new THREE.Shape();
-  s.moveTo(0.4, 0);
-  s.lineTo(0.4 + depth, 0);
+  s.moveTo(0.4, 0.05);
+  s.lineTo(0.4 + depth, 0.05);
   s.lineTo(0.4 + depth, -h + chamfer);
   s.lineTo(0.4 + depth - chamfer, -h);
   s.lineTo(0.4, -h);
@@ -71,6 +71,28 @@ function buildTuckTongueGeometry(L: number): THREE.ExtrudeGeometry {
   return geo;
 }
 
+function applyCorrugatedUVs(geo: THREE.BufferGeometry, thicknessAxis: 'x' | 'y' | 'z'): THREE.BufferGeometry {
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute, nrm = geo.getAttribute('normal') as THREE.BufferAttribute, uv = geo.getAttribute('uv') as THREE.BufferAttribute;
+  if (!uv || !nrm) return geo;
+  const ai = { x: 0, y: 1, z: 2 }[thicknessAxis];
+  const c = (i: number, a: number) => a === 0 ? pos.getX(i) : a === 1 ? pos.getY(i) : pos.getZ(i);
+  const nc = (i: number, a: number) => a === 0 ? nrm.getX(i) : a === 1 ? nrm.getY(i) : nrm.getZ(i);
+  for (let i = 0; i < pos.count; i++) {
+    if (Math.abs(nc(i, ai)) > 0.7) continue;
+    let na = 0; if (Math.abs(nc(i, 1)) > Math.abs(nc(i, na))) na = 1; if (Math.abs(nc(i, 2)) > Math.abs(nc(i, na))) na = 2;
+    let along = 0; for (let a = 0; a < 3; a++) if (a !== ai && a !== na) along = a;
+    uv.setXY(i, c(i, along) / 8, c(i, ai) / T + 0.5);
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+function fitWindow(aw: number, ah: number, aspect: number): [number, number] {
+  const a = Number.isFinite(aspect) && aspect > 0 ? aspect : aw / ah;
+  let w = aw, h = w / a;
+  if (h > ah) { h = ah; w = h * a; }
+  return [w, h];
+}
+
 export function MailerBox({ params, slots }: ModelRenderProps): JSX.Element {
   const kraftTone = strParam(params, 'kraftTone', 'kraft');
   const sizeKey = strParam(params, 'size', 'M');
@@ -80,6 +102,9 @@ export function MailerBox({ params, slots }: ModelRenderProps): JSX.Element {
   const tone = TONES[kraftTone] ?? TONES.kraft;
   // 前插舌盖板高度预留 1.15cm 让位，使 0.95cm 内扣舌片插入盒内时底端仍高于地面 0.20cm
   const flapH = H - 1.15;
+  const [topW, topH] = fitWindow(L - 0.36, W - 0.36, slots.topPrint?.spec.aspect ?? 1.5);
+  const [frontW, frontH] = fitWindow(L - 0.36, flapH - 0.32, slots.frontPrint?.spec.aspect ?? 4.27);
+  const [sideW, sideH] = fitWindow(W - 0.36, H - 0.4, slots.sidePrint?.spec.aspect ?? 2.29);
 
   const baseParts = useDisposableGroup(
     () => ({
@@ -97,11 +122,18 @@ export function MailerBox({ params, slots }: ModelRenderProps): JSX.Element {
       panel: new THREE.BoxGeometry(L, T, W + T),
       frontFlap: new THREE.BoxGeometry(L, flapH, T),
       dustFlap: buildDustFlapGeometry(W, H),
-      tongue: buildTuckTongueGeometry(L),
       ear: new THREE.BoxGeometry(T * 0.7, Math.min(H - 1.3, flapH - 0.2), 0.9),
     }),
     [L, W, H, flapH],
   );
+
+  for (const g of [baseParts.bottom, baseParts.frontBack, baseParts.sides, lidParts.panel, lidParts.frontFlap]) {
+    g.computeBoundingBox();
+    const sz = g.boundingBox!.getSize(new THREE.Vector3());
+    const axis = sz.x < sz.y && sz.x < sz.z ? 'x' : sz.y < sz.z ? 'y' : 'z';
+    applyCorrugatedUVs(g, axis);
+  }
+  applyCorrugatedUVs(lidParts.dustFlap, 'x');
 
   const linerMat = useDisposable(
     () => paperMaterial({ color: tone.base, fiberHex: tone.fiber, roughness: 0.9, bumpScale: 0.018 }),
@@ -170,8 +202,8 @@ export function MailerBox({ params, slots }: ModelRenderProps): JSX.Element {
       {/* 盒身侧面印刷（开盖时保持不动） */}
       <SlotPlane
         slot={slots.sidePrint}
-        width={W - 0.36}
-        height={H - 0.4}
+        width={sideW}
+        height={sideH}
         position={[L / 2 + 0.016, H / 2, 0]}
         rotation={[0, Math.PI / 2, 0]}
         fallbackColor={tone.base}
@@ -183,7 +215,7 @@ export function MailerBox({ params, slots }: ModelRenderProps): JSX.Element {
         <mesh
           geometry={lidParts.panel}
           material={lidPanelMats}
-          position={[0, T / 2, (W + T) / 2]}
+          position={[0, T / 2 + 0.012, (W + T) / 2]}
           castShadow
           receiveShadow
         />
@@ -191,42 +223,36 @@ export function MailerBox({ params, slots }: ModelRenderProps): JSX.Element {
         <mesh
           geometry={lidParts.frontFlap}
           material={frontBackMats}
-          position={[0, -flapH / 2, W + T / 2]}
+          position={[0, -flapH / 2, W + T / 2 + 0.035]}
           castShadow
           receiveShadow
         />
         {/* 插舌内扣舌片 */}
-        <mesh
-          geometry={lidParts.tongue}
-          material={linerMat}
-          position={[0, -flapH, W + 0.04]}
-          rotation={[0.16, 0, 0]}
-          castShadow
-        />
+        
         {/* 前插舌两侧折耳（贴合侧壁内侧） */}
         <mesh
           geometry={lidParts.ear}
           material={linerMat}
-          position={[L / 2 - T * 1.3, -flapH / 2, W - 0.46]}
+          position={[L / 2 - T - T * 0.35 - 0.025, -flapH / 2, W - T - 0.48]}
           castShadow
         />
         <mesh
           geometry={lidParts.ear}
           material={linerMat}
-          position={[-(L / 2 - T * 1.3), -flapH / 2, W - 0.46]}
+          position={[-(L / 2 - T - T * 0.35 - 0.025), -flapH / 2, W - T - 0.48]}
           castShadow
         />
         {/* 两侧防尘翼（收入盒身内侧，避免与侧壁共面闪烁） */}
         <mesh
           geometry={lidParts.dustFlap}
-          material={linerMat}
+          material={[linerMat, edgeMat]}
           position={[L / 2 - T * 1.1, 0, 0]}
           castShadow
           receiveShadow
         />
         <mesh
           geometry={lidParts.dustFlap}
-          material={linerMat}
+          material={[linerMat, edgeMat]}
           position={[-(L / 2 - T * 2.1), 0, 0]}
           castShadow
           receiveShadow
@@ -234,18 +260,18 @@ export function MailerBox({ params, slots }: ModelRenderProps): JSX.Element {
 
         <SlotPlane
           slot={slots.topPrint}
-          width={L - 0.36}
-          height={W - 0.36}
-          position={[0, T + 0.016, W / 2]}
+          width={topW}
+          height={topH}
+          position={[0, T + 0.028, (W + T) / 2]}
           rotation={[-Math.PI / 2, 0, 0]}
           fallbackColor={tone.base}
           roughness={0.84}
         />
         <SlotPlane
           slot={slots.frontPrint}
-          width={L - 0.36}
-          height={flapH - 0.32}
-          position={[0, -flapH / 2, W + T + 0.016]}
+          width={frontW}
+          height={frontH}
+          position={[0, -flapH / 2, W + T + 0.086]}
           fallbackColor={tone.base}
           roughness={0.84}
         />

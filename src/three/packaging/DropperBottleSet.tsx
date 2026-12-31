@@ -5,6 +5,7 @@
 
 import { useMemo, type JSX } from 'react';
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { ModelDefinition, ModelRenderProps } from '@/types/scene';
 import { useDisposable } from './shared/hooks';
 import { glassMaterial, liquidMaterial, metalMaterial, mixHex, paperMaterial, plasticMaterial } from './shared/materials';
@@ -82,10 +83,10 @@ function buildPipette(): THREE.Vector2[] {
 /** 硅胶胶头：柔软哑光的水滴状球头 */
 function buildBulb(): THREE.Vector2[] {
   return new Profile()
-    .moveTo(0, 10.2)
-    .lineTo(0.57, 10.2)
-    .lineTo(0.57, 10.52)
-    .cubicTo(0.56, 11.18, 0.48, 11.86, 0.0, 12.08, 20)
+    .moveTo(0, 10.08)
+    .lineTo(0.6, 10.08)
+    .lineTo(0.6, 10.46)
+    .cubicTo(0.6, 11.16, 0.48, 11.86, 0.0, 12.08, 20)
     .points();
 }
 
@@ -143,11 +144,11 @@ export function DropperBottleSet({ params, slots }: ModelRenderProps): JSX.Eleme
   const pipetteGeo = useDisposable(() => latheGeometry(buildPipette(), 32), []);
   const bulbGeo = useDisposable(() => latheGeometry(buildBulb(), 48), []);
   const capGeo = useDisposable(() => buildRibbedCapGeometry(), []);
-  const tamperGeo = useDisposable(() => new THREE.CylinderGeometry(1.05, 1.05, 0.28, 64), []);
-  const threadGeo = useDisposable(() => new THREE.TorusGeometry(0.95, 0.045, 10, 48), []);
+  const tamperGeo = useDisposable(() => new THREE.CylinderGeometry(1.07, 1.07, 0.3, 64), []);
+  const threadGeo = useDisposable(() => new THREE.TorusGeometry(0.925, 0.035, 10, 48), []);
   const dropGeo = useDisposable(() => new THREE.SphereGeometry(0.085, 16, 12), []);
-  const boxGeo = useDisposable(() => new THREE.BoxGeometry(BOX_W, BOX_H - 0.3, BOX_D), []);
-  const flapGeo = useDisposable(() => new THREE.BoxGeometry(BOX_W + 0.02, 0.08, BOX_D + 0.02), []);
+  const boxGeo = useDisposable(() => new RoundedBoxGeometry(BOX_W, BOX_H - 0.38, BOX_D, 3, 0.035), []);
+  const flapGeo = useDisposable(() => new RoundedBoxGeometry(BOX_W + 0.012, 0.16, BOX_D + 0.012, 2, 0.025), []);
   const seamGeo = useDisposable(() => new THREE.BoxGeometry(BOX_W + 0.01, 0.035, 0.05), []);
 
   const glassMat = useDisposable(
@@ -213,8 +214,8 @@ export function DropperBottleSet({ params, slots }: ModelRenderProps): JSX.Eleme
       <group position={BOTTLE_POS}>
         <mesh geometry={bottleGeo} material={glassMat} receiveShadow />
         {/* 瓶口螺纹 */}
-        <mesh geometry={threadGeo} material={glassMat} position={[0, 8.38, 0]} rotation={[Math.PI / 2, 0, 0]} />
-        <mesh geometry={threadGeo} material={glassMat} position={[0, 8.64, 0]} rotation={[Math.PI / 2, 0, 0]} />
+        <mesh geometry={threadGeo} material={glassMat} position={[0, 7.78, 0]} rotation={[Math.PI / 2, 0, 0]} />
+        <mesh geometry={threadGeo} material={glassMat} position={[0, 7.96, 0]} rotation={[Math.PI / 2, 0, 0]} />
         {/* 瓶内精油 */}
         <mesh geometry={liquidGeo} material={liquidMat} renderOrder={1} />
         {/* 玻璃吸管与悬垂液滴 */}
@@ -233,7 +234,7 @@ export function DropperBottleSet({ params, slots }: ModelRenderProps): JSX.Eleme
         />
 
         {/* 防盗圈 + 竖棱防滑盖 + 硅胶胶头 */}
-        <mesh geometry={tamperGeo} material={closureMat} position={[0, 8.16, 0]} castShadow receiveShadow />
+        <mesh geometry={tamperGeo} material={closureMat} position={[0, 8.2, 0]} castShadow receiveShadow />
         <mesh geometry={capGeo} material={closureMat} position={[0, 9.24, 0]} castShadow receiveShadow />
         <mesh geometry={bulbGeo} material={bulbMat} castShadow receiveShadow />
       </group>
@@ -241,25 +242,25 @@ export function DropperBottleSet({ params, slots }: ModelRenderProps): JSX.Eleme
       {/* ── 配套折叠纸盒 ── */}
       {showBox && (
         <group position={BOX_POS}>
-          <mesh geometry={boxGeo} material={boxMat} position={[0, (BOX_H - 0.3) / 2, 0]} castShadow receiveShadow />
+          <mesh geometry={boxGeo} material={boxMat} position={[0, (BOX_H - 0.38) / 2, 0]} castShadow receiveShadow />
           {/* 顶部插舌盖 */}
-          <mesh geometry={flapGeo} material={boxMat} position={[0, BOX_H - 0.26, 0]} castShadow receiveShadow />
+          <mesh geometry={flapGeo} material={boxMat} position={[0, BOX_H - 0.3, 0]} castShadow receiveShadow />
           {/* 前侧插舌折缝 */}
-          <mesh geometry={seamGeo} material={seamMat} position={[0, BOX_H - 0.62, BOX_D / 2 - 0.01]} />
-          <mesh geometry={seamGeo} material={seamMat} position={[0, 0.42, BOX_D / 2 - 0.01]} />
+          <mesh geometry={seamGeo} material={seamMat} position={[0, BOX_H - 0.54, BOX_D / 2 + 0.006]} />
+          <mesh geometry={seamGeo} material={seamMat} position={[0, 0.12, BOX_D / 2 + 0.006]} />
           <SlotPlane
             slot={slots.boxFront}
-            width={BOX_W - 0.16}
-            height={BOX_H - 0.5}
-            position={[0, BOX_H / 2, BOX_D / 2 + 0.016]}
+            width={BOX_W - 0.4}
+            height={(BOX_W - 0.4) / (slots.boxFront?.spec.aspect ?? 0.38)}
+            position={[0, BOX_H * 0.49, BOX_D / 2 + 0.012]}
             fallbackColor={boxColor}
             roughness={0.72}
           />
           <SlotPlane
             slot={slots.boxSide}
-            width={BOX_D - 0.16}
-            height={BOX_H - 0.5}
-            position={[BOX_W / 2 + 0.016, BOX_H / 2, 0]}
+            width={BOX_D - 0.4}
+            height={(BOX_D - 0.4) / (slots.boxSide?.spec.aspect ?? 0.38)}
+            position={[BOX_W / 2 + 0.012, BOX_H * 0.49, 0]}
             rotation={[0, Math.PI / 2, 0]}
             fallbackColor={boxColor}
             roughness={0.72}

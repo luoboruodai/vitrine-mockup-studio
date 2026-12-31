@@ -23,6 +23,7 @@ import {
   usePhysicalMaterial,
   usePreset,
   useStandardMaterial,
+  type CornerRadii,
 } from './shared';
 
 const W = 7.2;
@@ -36,6 +37,15 @@ const HINGE_Z = MAIN_SCREEN_Z + 0.02;
 const COVER_BEZEL_D = 0.03;
 const COVER_BEZEL_FACE_Z = 0.008;
 const COVER_SCREEN_LOCAL_Z = COVER_BEZEL_FACE_Z + SCREEN_LAYER_GAP;
+
+// 铰链侧小圆角、外缘大圆角：让上下内屏在转轴处收边利落，不形成半圆豁口
+const LOWER_RADII: CornerRadii = { tl: 0.2, tr: 0.2, br: 0.92, bl: 0.92 };
+const UPPER_RADII: CornerRadii = { tl: 0.92, tr: 0.92, br: 0.2, bl: 0.2 };
+const LOWER_BEZEL_RADII: CornerRadii = { tl: 0.18, tr: 0.18, br: 0.84, bl: 0.84 };
+const UPPER_BEZEL_RADII: CornerRadii = { tl: 0.84, tr: 0.84, br: 0.18, bl: 0.18 };
+const LOWER_SCREEN_RADII: CornerRadii = { tl: 0.2, tr: 0.2, br: 0.45, bl: 0.45 };
+const UPPER_SCREEN_RADII: CornerRadii = { tl: 0.45, tr: 0.45, br: 0.2, bl: 0.2 };
+const HINGE_R = 0.148;
 
 const MAIN_W = 6.9;
 const MAIN_HALF_H = 8.05; // 展开后 6.9 × 16.1 = 9:21
@@ -64,6 +74,11 @@ function PhoneFlipComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
     color: bodyColor,
     roughness: 0.22,
     metalness: 0.88,
+  });
+  const hingeMat = usePreset('brushed-metal', {
+    color: bodyColor,
+    roughness: 0.24,
+    metalness: 0.94,
   });
   const shellMat = usePhysicalMaterial(
     finish === 'glass'
@@ -97,15 +112,28 @@ function PhoneFlipComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
     [],
   );
 
-  // 下段圆角（四角圆润，铰链侧由转轴遮盖）
-  const lowerFrameGeom = useDisposable(() => createSlabGeometry(W, HH, D, 0.92, 0.1, 18, 3), []);
-  const upperFrameGeom = useDisposable(() => createSlabGeometry(W, HH, D, 0.92, 0.1, 18, 3), []);
-  const halfBezelGeom = useDisposable(
-    () => createSlabGeometry(W - 0.16, HH - 0.12, BEZEL_D, 0.84, 0.008, 16, 1),
+  const lowerFrameGeom = useDisposable(
+    () => createSlabGeometry(W, HH, D, 0.92, 0.1, 18, 3, Math.PI / 3, LOWER_RADII),
     [],
   );
-  const halfBackGeom = useDisposable(
-    () => createSlabGeometry(W - 0.18, HH - 0.16, 0.04, 0.84, 0.008, 16, 1),
+  const upperFrameGeom = useDisposable(
+    () => createSlabGeometry(W, HH, D, 0.92, 0.1, 18, 3, Math.PI / 3, UPPER_RADII),
+    [],
+  );
+  const lowerBezelGeom = useDisposable(
+    () => createSlabGeometry(W - 0.16, HH - 0.12, BEZEL_D, 0.84, 0.008, 16, 1, Math.PI / 3, LOWER_BEZEL_RADII),
+    [],
+  );
+  const upperBezelGeom = useDisposable(
+    () => createSlabGeometry(W - 0.16, HH - 0.12, BEZEL_D, 0.84, 0.008, 16, 1, Math.PI / 3, UPPER_BEZEL_RADII),
+    [],
+  );
+  const lowerBackGeom = useDisposable(
+    () => createSlabGeometry(W - 0.18, HH - 0.16, 0.04, 0.84, 0.008, 16, 1, Math.PI / 3, LOWER_BEZEL_RADII),
+    [],
+  );
+  const upperBackGeom = useDisposable(
+    () => createSlabGeometry(W - 0.18, HH - 0.16, 0.04, 0.84, 0.008, 16, 1, Math.PI / 3, UPPER_BEZEL_RADII),
     [],
   );
   const coverBezelGeom = useDisposable(
@@ -115,11 +143,12 @@ function PhoneFlipComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
 
   const detailGeoms = useDisposableList(
     () => [
-      new THREE.CylinderGeometry(0.2, 0.2, 4.4, 22, 1), // 0: 铰链轴
-      createPillGeometry(0.22, 1.5, 0.09, 0.02, 8), // 1: 电源键
-      createPillGeometry(0.22, 1.0, 0.09, 0.02, 8), // 2: 音量键
-      new THREE.CylinderGeometry(0.09, 0.09, 0.012, 14), // 3: 前摄挖孔
-      new THREE.CylinderGeometry(0.16, 0.16, 0.04, 16), // 4: 闪光灯
+      new THREE.CylinderGeometry(HINGE_R, HINGE_R, W - 0.9, 28, 1), // 0: 与旋转轴严格同轴的铰链筒
+      new THREE.CylinderGeometry(0.152, 0.152, 0.34, 24, 1), // 1: 铰链端盖环（半径仍小于内屏扫掠内径）
+      createPillGeometry(0.22, 1.5, 0.09, 0.02, 8), // 2: 电源键
+      createPillGeometry(0.22, 1.0, 0.09, 0.02, 8), // 3: 音量键
+      new THREE.CylinderGeometry(0.09, 0.09, 0.01, 16), // 4: 前摄挖孔
+      new THREE.CylinderGeometry(0.16, 0.16, 0.04, 16), // 5: 闪光灯
     ],
     [],
   );
@@ -132,12 +161,12 @@ function PhoneFlipComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
       <group position={[0, HH / 2, 0]}>
         <mesh geometry={lowerFrameGeom} material={frameMat} castShadow receiveShadow />
         <mesh
-          geometry={halfBezelGeom}
+          geometry={lowerBezelGeom}
           material={bezelMat}
           position={[0, -0.04, BEZEL_FRONT_Z - BEZEL_D / 2]}
         />
         <mesh
-          geometry={halfBackGeom}
+          geometry={lowerBackGeom}
           material={shellMat}
           position={[0, -0.04, -(D / 2 - 0.005)]}
           castShadow
@@ -148,6 +177,7 @@ function PhoneFlipComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
           width={MAIN_W}
           height={MAIN_HALF_H}
           radius={0.45}
+          cornerRadii={LOWER_SCREEN_RADII}
           texture={mainTex}
           brightness={screenBrightness}
           roughness={mainRough}
@@ -158,14 +188,14 @@ function PhoneFlipComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
         />
         {/* 侧键 */}
         <mesh
-          geometry={detailGeoms[1]}
+          geometry={detailGeoms[2]}
           material={frameMat}
           rotation={[0, Math.PI / 2, 0]}
           position={[W / 2 + 0.02, 1.4, 0]}
           castShadow
         />
         <mesh
-          geometry={detailGeoms[2]}
+          geometry={detailGeoms[3]}
           material={frameMat}
           rotation={[0, Math.PI / 2, 0]}
           position={[W / 2 + 0.02, 2.85, 0]}
@@ -173,26 +203,35 @@ function PhoneFlipComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
         />
       </group>
 
-      {/* 中央铰链 */}
+      {/* 中央同轴铰链筒 + 端盖：与上段旋转轴同心，全程不触碰两片内屏 */}
       <mesh
         geometry={detailGeoms[0]}
-        material={frameMat}
+        material={hingeMat}
         rotation={[0, 0, Math.PI / 2]}
-        position={[0, HH, 0.16]}
+        position={[0, HH, HINGE_Z]}
         castShadow
       />
+      {[-1, 1].map((s) => (
+        <mesh
+          key={s}
+          geometry={detailGeoms[1]}
+          material={frameMat}
+          rotation={[0, 0, Math.PI / 2]}
+          position={[s * (W / 2 - 0.45), HH, HINGE_Z]}
+        />
+      ))}
 
       {/* 上段机身（绕铰链轴 X 正向旋转：0° 展开直立 → 180° 向前翻折合拢） */}
       <group position={[0, HH, HINGE_Z]} rotation={[rad, 0, 0]}>
         <group position={[0, HH / 2, -HINGE_Z]}>
           <mesh geometry={upperFrameGeom} material={frameMat} castShadow receiveShadow />
           <mesh
-            geometry={halfBezelGeom}
+            geometry={upperBezelGeom}
             material={bezelMat}
             position={[0, 0.04, BEZEL_FRONT_Z - BEZEL_D / 2]}
           />
           <mesh
-            geometry={halfBackGeom}
+            geometry={upperBackGeom}
             material={shellMat}
             position={[0, 0.04, -(D / 2 - 0.005)]}
             castShadow
@@ -204,6 +243,7 @@ function PhoneFlipComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
             width={MAIN_W}
             height={MAIN_HALF_H}
             radius={0.45}
+            cornerRadii={UPPER_SCREEN_RADII}
             texture={mainTex}
             brightness={screenBrightness}
             roughness={mainRough}
@@ -214,10 +254,10 @@ function PhoneFlipComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
           />
           {/* 内屏顶部前摄挖孔 */}
           <mesh
-            geometry={detailGeoms[3]}
+            geometry={detailGeoms[4]}
             material={darkMat}
             rotation={[Math.PI / 2, 0, 0]}
-            position={[0, HH / 2 - 0.42, MAIN_SCREEN_Z + 0.01]}
+            position={[0, HH / 2 - 0.42, MAIN_SCREEN_Z + 0.008]}
           />
 
           {/*
@@ -259,7 +299,7 @@ function PhoneFlipComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
               position={[0.85, 0, 0.01]}
             />
             <mesh
-              geometry={detailGeoms[4]}
+              geometry={detailGeoms[5]}
               material={flashMat}
               rotation={[Math.PI / 2, 0, 0]}
               position={[1.75, 0, 0.02]}

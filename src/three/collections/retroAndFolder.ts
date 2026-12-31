@@ -1830,15 +1830,39 @@ export function buildPaperFolderParts(params: ParamBag | Record<string, unknown>
     // 左右风琴侧折（连接背板内面与插袋壁背面，底/顶四点显式给定）
     const backZAt = (s: number, y: number) => -R + bow(s, y) + 0.015; // 根部贴住背板内面并留 0.015cm 胶层
     for (const side of [0, 1] as const) {
-      const sRoot = side === 0 ? sP0 - 0.28 : sP1 + 0.28;
+      // 真风琴 V 形折侧片：背板根部 → 中折棱 → 插袋壁背，两个半片共享折棱顶点，消除原先 p11 Z 扭斜与非折面平板
+      const sRoot = side === 0 ? sP0 - 0.22 : sP1 + 0.22;
       const sWall = side === 0 ? sP0 + 0.02 : sP1 - 0.02;
-      const p00 = new THREE.Vector3(sRoot, yP0, backZAt(sRoot, yP0));
-      const p10 = new THREE.Vector3(sRoot, yP0 + Hp - 0.08, backZAt(sRoot, yP0 + Hp - 0.08));
-      const p01 = new THREE.Vector3(sWall, yP0, wallBackHingeZ + 0.01);
-      const p11 = new THREE.Vector3(sWall, yP0 + Hp - 0.06, wallFrontHingeZ - 0.01);
+      const sMid = (sRoot + sWall) * 0.5;
+      const y0 = yP0;
+      const y1 = yP0 + Hp - 0.08;
+      const zb0 = backZAt(sRoot, y0);
+      const zb1 = backZAt(sRoot, y1);
+      const zw0 = wallBackHingeZ + 0.012;
+      const zw1 = wallBackHingeZ + 0.012;
+      const zm0 = Math.min(zw0 - 0.05, lerp(zb0, zw0, 0.5) + 0.06);
+      const zm1 = Math.min(zw1 - 0.05, lerp(zb1, zw1, 0.5) + 0.06);
       const hint = new THREE.Vector3(side === 0 ? 1 : -1, 0, 0); // 朝插袋内部空腔
-      pocketGeos.push(gussetQuadGeometry(p00, p10, p01, p11, 0.06, hint));
+      pocketGeos.push(
+        gussetQuadGeometry(
+          new THREE.Vector3(sRoot, y0, zb0),
+          new THREE.Vector3(sRoot, y1, zb1),
+          new THREE.Vector3(sMid, y0, zm0),
+          new THREE.Vector3(sMid, y1, zm1),
+          0.035,
+          hint,
+        ),
+        gussetQuadGeometry(
+          new THREE.Vector3(sMid, y0, zm0),
+          new THREE.Vector3(sMid, y1, zm1),
+          new THREE.Vector3(sWall, y0, zw0),
+          new THREE.Vector3(sWall, y1, zw1),
+          0.035,
+          hint,
+        ),
+      );
     }
+    void wallFrontHingeZ;
 
     // 底部风琴折片（连接背板内面与袋壁底边）
     {

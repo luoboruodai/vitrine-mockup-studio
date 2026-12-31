@@ -10,7 +10,6 @@ import {
   SCREEN_LAYER_GAP,
   ScreenPlane,
   boolParam,
-  createPillGeometry,
   createSlabGeometry,
   deg,
   numParam,
@@ -19,7 +18,6 @@ import {
   strParam,
   useDisposable,
   usePhysicalMaterial,
-  useStandardMaterial,
 } from './shared';
 
 const RATIO_SIZES: Record<string, [number, number]> = {
@@ -93,50 +91,41 @@ function GlassCardComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
     [tint, roughness, thickness, highlightIntensity, curvedEdge],
   );
 
-  // 顶缘微高光细线（呼应毛玻璃样机的边缘折光）
-  const rimGeom = useDisposable(
-    () => createPillGeometry(cardW - cornerR * 2.2, 0.045, 0.03, 0.005, 8),
-    [cardW, cornerR],
-  );
-  const rimMat = useStandardMaterial(
-    {
-      color: '#ffffff',
-      roughness: 0.1,
-      metalness: 0,
-      transparent: true,
-      opacity: Math.min(0.85, highlightIntensity * 0.42),
-      emissive: new THREE.Color('#ffffff'),
-      emissiveIntensity: highlightIntensity * 0.45,
-      depthWrite: false,
-    },
-    [highlightIntensity],
-  );
-
-  const hoverY = 0.35; // 悬浮离地 0.35 cm（贴近 y = 0）
   const inset = 0.55;
   const artW = Math.max(1, cardW - inset * 2);
   const artH = Math.max(1, cardH - inset * 2);
   const artR = Math.max(0.2, cornerR - inset * 0.75);
+
+  const hoverY = 0.35;
+  const stackPositions = React.useMemo(() => {
+    const zExtent = (rot: [number, number, number]) => {
+      const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rot[0], rot[1], rot[2], 'XYZ'));
+      const e = m.elements;
+      return Math.abs(e[2]) * cardW * 0.5 + Math.abs(e[6]) * cardH * 0.5 + Math.abs(e[10]) * thickness * 0.5;
+    };
+    const out: [number, number, number][] = [];
+    let prevMinZ = -thickness * 0.5;
+    for (let i = 0; i < count; i++) {
+      const spec = STACK_OFFSETS[i];
+      const ext = zExtent(spec.rot);
+      const posZ = i === 0 ? 0 : Math.min(spec.pos[2], prevMinZ - 0.14 - ext);
+      const cx = spec.pos[0], cy = cardH / 2 + hoverY + spec.pos[1];
+      out.push([cx, cy, posZ]);
+      prevMinZ = Math.min(prevMinZ, posZ - ext);
+    }
+    return out;
+  }, [cardW, cardH, thickness, count]);
 
   return (
     <group>
       {STACK_OFFSETS.slice(0, count).map((layer, idx) => (
         <group
           key={idx}
-          position={[layer.pos[0], cardH / 2 + hoverY + layer.pos[1], layer.pos[2]]}
+          position={stackPositions[idx]}
           rotation={layer.rot}
         >
           {/* 圆角毛玻璃板 */}
-          <mesh geometry={cardGeom} material={glassMat} castShadow receiveShadow />
-
-          {/* 顶缘高光折光线 */}
-          {highlightIntensity > 0.02 && (
-            <mesh
-              geometry={rimGeom}
-              material={rimMat}
-              position={[0, cardH / 2 - 0.06, thickness / 2 + 0.012]}
-            />
-          )}
+          <mesh geometry={cardGeom} material={glassMat} castShadow={false} receiveShadow={false} />
 
           {/* 最前层承载正面 artwork 贴图（独立 mesh，+Z 法线，0..1 UV） */}
           {idx === 0 && artworkTex && (
@@ -147,6 +136,7 @@ function GlassCardComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
               texture={artworkTex}
               slot={slots.artwork}
               roughness={artworkRough}
+              sourceAspect={slots.artwork?.spec.aspect ?? 3 / 4}
               position={[0, 0, thickness / 2 + SCREEN_LAYER_GAP]}
             />
           )}

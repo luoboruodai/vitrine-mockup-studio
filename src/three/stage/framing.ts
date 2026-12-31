@@ -685,13 +685,60 @@ function buildLocalProfile(object: SceneObject): LocalProfile {
     case 'print-poster-hand': {
       const curl = pNum(params, 'curl', 0.35, 0, 1);
       const showHands = pBool(params, 'showHands', true);
-      // POSTER_W=42 POSTER_H=59.4 底边 y=7.2 中心 y=36.9
-      addBox(pts, 0, 36.9, 0, 42.2, 59.4, 2.0 + curl * 3.0);
+      // 与 PosterHand.tsx 严格同步：POSTER_W=42 POSTER_H=59.4 底边 y=24 中心 y=53.7，yEdge=10.2
+      const W = 42;
+      const H = 59.4;
+      const bottomY = 24;
+      const centerY = bottomY + H * 0.5;
+      const yEdge = 10.2;
+      const posterPt = (u: number, v: number): V3 => {
+        const nx = (u - 0.5) * 2;
+        const ny = (v - 0.5) * 2;
+        const edgeCurl = curl * 2.6 * Math.pow(Math.abs(nx), 2.2);
+        const diagTwist = curl * 1.15 * nx * ny;
+        const topSag = -0.55 * (1 - nx * nx * 0.6) * Math.max(0, ny) * (0.4 + curl * 0.8);
+        const wave = Math.sin(nx * Math.PI * 1.3 + ny * 0.8) * 0.22 * curl;
+        return [(u - 0.5) * W, centerY + (v - 0.5) * H + topSag, edgeCurl + diagTwist + wave];
+      };
+      pushOffsetGrid(pts, posterPt, undefined, 12, 16, [-0.03, 0.03]);
       if (showHands) {
-        addBox(pts, 27, 61, -4, 15, 15, 13);
-        addBox(pts, -12, 5.8, -3, 16, 11.6, 12);
+        // 手掌握指与中前臂近端 OBB 包络（局部 y∈[-6,20.4]），变换与 PosterHand.computeHandTransform 完全一致；
+        // 远端前臂沿两侧向下延伸出画、由画框边缘裁切（不把远端断口纳入拟合点云，避免将断口拉入画内）
+        const sub3 = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+        const specs: ReadonlyArray<{ edge: 'right' | 'left'; anchorU: number; anchorV: number; yawDeg: number }> = [
+          { edge: 'right', anchorU: 1.0, anchorV: 0.44, yawDeg: -63 },
+          { edge: 'left', anchorU: 0.0, anchorV: 0.26, yawDeg: 59 },
+        ];
+        for (const s of specs) {
+          const P = posterPt(s.anchorU, s.anchorV);
+          const du = sub3(posterPt(Math.min(1, s.anchorU + 0.002), s.anchorV), posterPt(Math.max(0, s.anchorU - 0.002), s.anchorV));
+          const dv = sub3(posterPt(s.anchorU, Math.min(1, s.anchorV + 0.002)), posterPt(s.anchorU, Math.max(0, s.anchorV - 0.002)));
+          let N = normalize(cross(du, dv));
+          if (N[2] < 0) N = [-N[0], -N[1], -N[2]];
+          let baseY = normalize(s.edge === 'right' ? [-du[0], -du[1], -du[2]] : du);
+          const bDotN = baseY[0] * N[0] + baseY[1] * N[1] + baseY[2] * N[2];
+          baseY = normalize([baseY[0] - N[0] * bDotN, baseY[1] - N[1] * bDotN, baseY[2] - N[2] * bDotN]);
+          const ang = s.yawDeg * DEG;
+          const nCrossB = cross(N, baseY);
+          const Yh = normalize([
+            baseY[0] * Math.cos(ang) + nCrossB[0] * Math.sin(ang),
+            baseY[1] * Math.cos(ang) + nCrossB[1] * Math.sin(ang),
+            baseY[2] * Math.cos(ang) + nCrossB[2] * Math.sin(ang),
+          ]);
+          let Zh = N;
+          const Xh = normalize(cross(Yh, Zh));
+          Zh = normalize(cross(Xh, Yh));
+          const pos: V3 = [P[0] - Yh[0] * yEdge, P[1] - Yh[1] * yEdge, P[2] - Yh[2] * yEdge];
+          const frame: Mat4 = [
+            Xh[0], Xh[1], Xh[2], 0,
+            Yh[0], Yh[1], Yh[2], 0,
+            Zh[0], Zh[1], Zh[2], 0,
+            pos[0], pos[1], pos[2], 1,
+          ];
+          pushBox(pts, frame, 0, 7.2, -1.0, 10.6, 26.8, 8.4);
+        }
       }
-      return { points: pts, dirLocal: standardDir(16, 10), fill: 0.76, ...NORMAL_ELEV };
+      return { points: pts, dirLocal: standardDir(17.5, 10), fill: 0.89, ...NORMAL_ELEV };
     }
 
     case 'print-poster-wall': {

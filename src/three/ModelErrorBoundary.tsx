@@ -13,7 +13,7 @@
  *   绝不停留在 `preserveDrawingBuffer` 的旧帧。
  */
 
-import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { Component, Fragment, type ErrorInfo, type ReactNode } from 'react';
 import { useSceneStore, type SceneStoreState } from '@/store/sceneStore';
 import { requestStageRedraw } from './stage/canvasBridge';
 
@@ -346,6 +346,7 @@ export class ModelErrorBoundary extends Component<
       error: null,
       retryNonce: prev.retryNonce + 1,
     }));
+    requestStageRedraw(2);
   };
 
   private clearOwnedError(): void {
@@ -433,7 +434,9 @@ export class ModelErrorBoundary extends Component<
       if (this.props.fallback !== undefined) return this.props.fallback;
       return <group name={`model-error-fallback:${this.props.modelId ?? 'unknown'}`} />;
     }
-    return this.props.children ?? null;
+    // 以 retryNonce 作 Fragment key：每次重试强制整棵子树全新挂载，不复用异常前的残余实例；
+    // Fragment 不引入额外 Three 节点。重试再抛错时由 getDerivedStateFromError 接管并保留导出锁与重试入口。
+    return <Fragment key={this.state.retryNonce}>{this.props.children ?? null}</Fragment>;
   }
 }
 

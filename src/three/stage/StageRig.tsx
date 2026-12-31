@@ -48,6 +48,26 @@ function clamp01(v: number, fallback = 0): number {
   return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fallback;
 }
 
+function finiteOr(v: number | undefined, fallback: number): number {
+  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+}
+
+/** 安全写入 ShaderMaterial uniform：槽位不存在时补齐 { value }，绝不直接对可能为 undefined 的 uniform 取 .value */
+function setShaderUniformValue(
+  material: THREE.ShaderMaterial,
+  name: string,
+  value: unknown,
+): void {
+  const uniforms = material.uniforms as Record<string, THREE.IUniform | undefined> | undefined;
+  if (!uniforms) return;
+  const slot = uniforms[name];
+  if (slot) {
+    slot.value = value;
+  } else {
+    uniforms[name] = { value };
+  }
+}
+
 const BLUR_VERTEX = /* glsl */ `
   varying vec2 vUv;
   void main() {
@@ -414,13 +434,21 @@ function ManagedContactShadows({
     const blurShadows = (b: number) => {
       resources.blurPlane.visible = true;
       resources.blurPlane.material = resources.horizontalBlurMaterial;
-      resources.horizontalBlurMaterial.uniforms.tDiffuse.value = resources.renderTarget.texture;
-      resources.horizontalBlurMaterial.uniforms.h.value = b * (1 / 256);
+      setShaderUniformValue(
+        resources.horizontalBlurMaterial,
+        'tDiffuse',
+        resources.renderTarget.texture,
+      );
+      setShaderUniformValue(resources.horizontalBlurMaterial, 'h', b * (1 / 256));
       clearOffscreenTarget(resources.renderTargetBlur, false);
       gl.render(resources.blurPlane, shadowCamera);
       resources.blurPlane.material = resources.verticalBlurMaterial;
-      resources.verticalBlurMaterial.uniforms.tDiffuse.value = resources.renderTargetBlur.texture;
-      resources.verticalBlurMaterial.uniforms.v.value = b * (1 / 256);
+      setShaderUniformValue(
+        resources.verticalBlurMaterial,
+        'tDiffuse',
+        resources.renderTargetBlur.texture,
+      );
+      setShaderUniformValue(resources.verticalBlurMaterial, 'v', b * (1 / 256));
       clearOffscreenTarget(resources.renderTarget, false);
       gl.render(resources.blurPlane, shadowCamera);
       resources.blurPlane.visible = false;
@@ -498,26 +526,38 @@ function ContactShadowPlane({
   );
 }
 
-/** 给 MeshReflectorMaterial 注入影棚式反射混合（只执行一次，uniforms 由 drei 自身绑定） */
+/** 给 MeshReflectorMaterial 注入影棚式反射混合（只执行一次，uniforms 由 drei 自身绑定，绝不直接取 .value） */
 function patchReflectorShader(mat: THREE.MeshStandardMaterial) {
   if (mat.userData.__studioReflectorPatched) return;
   mat.userData.__studioReflectorPatched = true;
   const baseCompile = mat.onBeforeCompile;
 
   mat.onBeforeCompile = function (shader, renderer) {
+    if (!shader.defines) shader.defines = {};
+    if (!shader.uniforms) shader.uniforms = {};
+    // 字段已由无参构造初始化完毕，drei 的 baseCompile 会把 _mirror/_blurStrength 等绑定进 shader.uniforms
     baseCompile.call(this, shader, renderer);
 
+    // 上游若调整锚点，保留 drei 原始反射输出兜底，避免 GLSL 引用未声明符号导致编译失败黑屏
+    const mixAnchor =
+      'diffuseColor.rgb = diffuseColor.rgb * ((1.0 - min(1.0, mirror)) + newMerge.rgb * mixStrength);';
+    const vertexAnchor = '#include <worldpos_vertex>';
+    if (
+      !shader.fragmentShader.includes(mixAnchor) ||
+      !shader.fragmentShader.includes('#include <opaque_fragment>') ||
+      !shader.vertexShader.includes(vertexAnchor)
+    ) {
+      return;
+    }
+
     shader.vertexShader = `varying vec3 vStageWorldPos;\n${shader.vertexShader}`.replace(
-      '#include <worldpos_vertex>',
-      `#include <worldpos_vertex>
+      vertexAnchor,
+      `${vertexAnchor}
        vStageWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
     );
 
     shader.fragmentShader = `varying vec3 vStageWorldPos;\n${shader.fragmentShader}`
-      .replace(
-        'diffuseColor.rgb = diffuseColor.rgb * ((1.0 - min(1.0, mirror)) + newMerge.rgb * mixStrength);',
-        'vec3 studioPlanarRefl = newMerge.rgb;',
-      )
+      .replace(mixAnchor, 'vec3 studioPlanarRefl = newMerge.rgb;')
       .replace(
         '#include <opaque_fragment>',
         `{
@@ -576,10 +616,18 @@ function ManagedReflectorMaterial({
   const scene = useThree((s) => s.scene);
   const camera = useThree((s) => s.camera);
 
-  const blurX = Number.isFinite(blur[0]) ? blur[0] : 170;
-  const blurY = Number.isFinite(blur[1]) ? blur[1] : 170;
+  const blurX = finiteOr(blur?.[0], 170);
+  const blurY = finiteOr(blur?.[1], 170);
   const hasBlur = blurX + blurY > 0;
-  const safeResolution = Number.isFinite(resolution) ? Math.max(64, Math.round(resolution)) : 1024;
+  const safeResolution = Math.max(64, Math.round(finiteOr(resolution, 1024)));
+  const safeMixBlur = Math.max(0, finiteOr(mixBlur, 0.6));
+  const safeMixStrength = Math.max(0, finiteOr(mixStrength, 1));
+  const safeMirror = clamp01(mirror, 0.5);
+  const safeRoughness = clamp01(roughness, 0.3);
+  const safeMetalness = clamp01(metalness, 0);
+  const safeDepthScale = Math.max(0, finiteOr(depthScale, 0));
+  const safeMinDepthThreshold = finiteOr(minDepthThreshold, 1);
+  const safeMaxDepthThreshold = finiteOr(maxDepthThreshold, 1);
 
   const resources = useMemo(() => {
     const parameters = {
@@ -599,33 +647,38 @@ function ManagedReflectorMaterial({
       resolution: safeResolution,
       width: blurX,
       height: blurY,
-      minDepthThreshold,
-      maxDepthThreshold,
-      depthScale,
+      minDepthThreshold: safeMinDepthThreshold,
+      maxDepthThreshold: safeMaxDepthThreshold,
+      depthScale: safeDepthScale,
       depthToBlurRatioBias: 0.25,
     });
 
     const textureMatrix = new THREE.Matrix4();
-    const material = new ReflectorMaterialClass({
-      roughness,
-      metalness,
-      color,
-      mirror,
-      mixBlur,
-      mixStrength,
-      hasBlur,
-      textureMatrix,
-      tDiffuse: fbo1.texture,
-      tDepth: fbo1.depthTexture,
-      tDiffuseBlur: fbo2.texture,
-      minDepthThreshold,
-      maxDepthThreshold,
-      depthScale,
-      depthToBlurRatioBias: 0.25,
-      distortion: 1,
-      mixContrast: 1,
-    });
-    material.defines = hasBlur ? { USE_BLUR: '' } : {};
+    // 根因修复：drei MeshReflectorMaterial 构造器先 super(parameters) 后初始化 _mirror/_blurStrength 等字段，
+    // 构造参数一旦含 mirror/mixStrength/tDiffuse 等键，setValues 读取 this[key] 即触发 getter 访问未初始化字段的 .value。
+    // 必须无参构造，待字段初始化完成后走 setter 绑定，等价于 drei JSX 先 new 再赋 props 的顺序。
+    const material = new ReflectorMaterialClass();
+    material.roughness = safeRoughness;
+    material.metalness = safeMetalness;
+    material.color.set(color);
+    material.mirror = safeMirror;
+    material.mixBlur = safeMixBlur;
+    material.mixStrength = safeMixStrength;
+    material.hasBlur = hasBlur;
+    material.textureMatrix = textureMatrix;
+    material.tDiffuse = fbo1.texture;
+    material.tDepth = fbo1.depthTexture;
+    material.tDiffuseBlur = fbo2.texture;
+    material.minDepthThreshold = safeMinDepthThreshold;
+    material.maxDepthThreshold = safeMaxDepthThreshold;
+    material.depthScale = safeDepthScale;
+    material.depthToBlurRatioBias = 0.25;
+    material.distortion = 1;
+    material.mixContrast = 1;
+    material.defines = {
+      ...(hasBlur ? { USE_BLUR: '' } : {}),
+      ...(safeDepthScale > 0 ? { USE_DEPTH: '' } : {}),
+    };
     patchReflectorShader(material);
 
     return {
@@ -646,9 +699,17 @@ function ManagedReflectorMaterial({
       target: new THREE.Vector3(),
       q: new THREE.Vector4(),
     };
-    // 滑杆参数（mirror / mixBlur / mixStrength / roughness / color）走下方原地 uniform 更新，不重建 FBO
+    // 滑杆参数（mirror / mixBlur / mixStrength / roughness / color）走下方原地 setter 更新，不重建 FBO
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gl, safeResolution, blurX, blurY, minDepthThreshold, maxDepthThreshold, depthScale]);
+  }, [
+    gl,
+    safeResolution,
+    blurX,
+    blurY,
+    safeMinDepthThreshold,
+    safeMaxDepthThreshold,
+    safeDepthScale,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -666,13 +727,27 @@ function ManagedReflectorMaterial({
 
   useLayoutEffect(() => {
     const { material } = resources;
-    material.mirror = mirror;
-    material.mixStrength = mixStrength;
-    material.mixBlur = mixBlur;
-    material.roughness = roughness;
-    material.metalness = metalness;
+    material.mirror = safeMirror;
+    material.mixStrength = safeMixStrength;
+    material.mixBlur = safeMixBlur;
+    material.roughness = safeRoughness;
+    material.metalness = safeMetalness;
+    material.minDepthThreshold = safeMinDepthThreshold;
+    material.maxDepthThreshold = safeMaxDepthThreshold;
+    material.depthScale = safeDepthScale;
     material.color.set(color);
-  }, [resources, mirror, mixStrength, mixBlur, roughness, metalness, color]);
+  }, [
+    resources,
+    safeMirror,
+    safeMixStrength,
+    safeMixBlur,
+    safeRoughness,
+    safeMetalness,
+    safeMinDepthThreshold,
+    safeMaxDepthThreshold,
+    safeDepthScale,
+    color,
+  ]);
 
   useFrame(() => {
     const parent = meshRef.current;

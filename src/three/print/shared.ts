@@ -476,44 +476,56 @@ export function createBusinessCardGeometry(
   });
   // ExtrudeGeometry 在 XY 平面沿 +Z 拉伸；转为 XZ 平面、厚度沿 +Y
   // (x, y, z) -> (x, z - thickness/2, -y)
+  // 显式拆分 group 0 正面 / group 1 背面 / group 2 侧边刷边（原默认仅 2 组导致背面与刷边材质错配）
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const uv = geo.attributes.uv as THREE.BufferAttribute;
   const norm = geo.attributes.normal as THREE.BufferAttribute;
 
-  for (let i = 0; i < pos.count; i++) {
-    const ox = pos.getX(i);
-    const oy = pos.getY(i);
-    const oz = pos.getZ(i);
-    const nx = norm.getX(i);
-    const ny = norm.getY(i);
-    const nz = norm.getZ(i);
-
-    const px = ox;
-    const py = oz - thickness * 0.5;
-    const pz = -oy;
-
-    pos.setXYZ(i, px, py, pz);
-    norm.setXYZ(i, nx, nz, -ny);
-
-    // 顶面 (+Y, 原 oz=depth) 与底面 (-Y, 原 oz=0) 使用标准化 0..1 UV
-    if (Math.abs(nz) > 0.5) {
-      const u = ox / w + 0.5;
-      const v = oy / h + 0.5;
-      if (nz > 0) {
-        // 顶面 (+Y)
-        uv.setXY(i, u, v);
-      } else {
-        // 底面 (-Y)，水平翻转以消除镜像
-        uv.setXY(i, 1 - u, v);
-      }
-    } else {
-      // 侧边沿周长平铺
-      uv.setXY(i, (ox + oy) * 0.2, oz / Math.max(thickness, 1e-4));
-    }
+  interface TriData {
+    p: number[];
+    n: number[];
+    uv: number[];
   }
-  pos.needsUpdate = true;
-  norm.needsUpdate = true;
-  uv.needsUpdate = true;
+  const frontTris: TriData[] = [];
+  const backTris: TriData[] = [];
+  const sideTris: TriData[] = [];
+  const triCount = Math.floor(pos.count / 3);
+  for (let t = 0; t < triCount; t++) {
+    const nz0 = norm.getZ(t * 3);
+    const td: TriData = { p: [], n: [], uv: [] };
+    for (let k = 0; k < 3; k++) {
+      const i = t * 3 + k;
+      const ox = pos.getX(i);
+      const oy = pos.getY(i);
+      const oz = pos.getZ(i);
+      const nx = norm.getX(i);
+      const ny = norm.getY(i);
+      const nz = norm.getZ(i);
+      td.p.push(ox, oz - thickness * 0.5, -oy);
+      td.n.push(nx, nz, -ny);
+      if (Math.abs(nz) > 0.5) {
+        const u = ox / w + 0.5;
+        const v = oy / h + 0.5;
+        td.uv.push(nz > 0 ? u : 1 - u, v);
+      } else {
+        td.uv.push((ox + oy) * 0.2, oz / Math.max(thickness, 1e-4));
+      }
+    }
+    if (nz0 > 0.5) frontTris.push(td);
+    else if (nz0 < -0.5) backTris.push(td);
+    else sideTris.push(td);
+  }
+  const allTris = [...frontTris, ...backTris, ...sideTris];
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(allTris.flatMap((t) => t.p), 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(allTris.flatMap((t) => t.n), 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(allTris.flatMap((t) => t.uv), 2));
+  geo.clearGroups();
+  const c0 = frontTris.length * 3;
+  const c1 = backTris.length * 3;
+  geo.addGroup(0, c0, 0);
+  geo.addGroup(c0, c1, 1);
+  geo.addGroup(c0 + c1, sideTris.length * 3, 2);
+  geo.computeBoundingBox();
   geo.computeBoundingSphere();
   return geo;
 }

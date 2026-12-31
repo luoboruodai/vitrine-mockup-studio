@@ -156,7 +156,7 @@ export function BeverageCan({ params, slots }: ModelRenderProps): JSX.Element {
       mat.normalMap = condensationMaps.normalMap;
       mat.normalScale = new THREE.Vector2(0.3 + condensation * 0.9, 0.3 + condensation * 0.9);
       mat.roughnessMap = condensationMaps.roughnessMap;
-      mat.roughness = lerp(0.34, 0.9, condensation);
+      mat.roughness = 0.34;
       mat.clearcoat = condensation * 0.6;
       mat.clearcoatRoughness = 0.06;
     }
@@ -166,7 +166,7 @@ export function BeverageCan({ params, slots }: ModelRenderProps): JSX.Element {
   const wrapMat = useDisposable(() => {
     const mat = slotSurfaceMaterial({
       texture: wrap.texture,
-      roughness: wet ? lerp(wrap.roughness, 0.92, condensation) : wrap.roughness,
+      roughness: wrap.texture ? wrap.roughness : 0.34,
       metalness: wrap.texture ? 0.18 : 0.72,
       clearcoat: wet ? 0.25 + condensation * 0.55 : 0.35,
       emissive: wrap.emissive,

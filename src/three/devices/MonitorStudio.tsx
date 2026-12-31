@@ -50,27 +50,30 @@ const BODY_COLORS: Record<string, string> = {
 function createLStandGeometry(riserTopY: number): THREE.BufferGeometry {
   const armW = 5.6;
   const footY0 = BASE_TOP - 0.08;
-  const footY1 = BASE_TOP + 0.78;
-  const frontX = -5.2; // 旋转后对应 +Z（底座中前部）
-  const backOuterX = 6.4; // 旋转后对应 -Z（底座后部）
-  const backInnerX = 5.25;
-  const topY = Math.max(footY1 + 4, riserTopY);
-
+  const footY1 = BASE_TOP + 0.72;
+  const heelZ = -2.4;
+  const frontZ = 6.4;
+  const riserB = -0.58;
+  const riserF = 0.48;
+  const topY = Math.max(footY1 + 4, riserTopY - 0.12);
   const s = new THREE.Shape();
-  s.moveTo(frontX, footY0);
-  s.lineTo(backOuterX - 0.8, footY0);
-  s.quadraticCurveTo(backOuterX, footY0, backOuterX, footY0 + 0.8);
-  s.lineTo(backOuterX, topY - 0.5);
-  s.quadraticCurveTo(backOuterX, topY, backOuterX - 0.5, topY);
-  s.lineTo(backInnerX + 0.4, topY);
-  s.quadraticCurveTo(backInnerX, topY, backInnerX, topY - 0.4);
-  s.lineTo(backInnerX, footY1 + 0.6);
-  s.quadraticCurveTo(backInnerX, footY1, backInnerX - 0.6, footY1);
-  s.lineTo(frontX + 0.5, footY1);
-  s.quadraticCurveTo(frontX, footY1, frontX, footY1 - 0.5);
+  s.moveTo(heelZ, footY0);
+  s.lineTo(frontZ - 0.4, footY0);
+  s.quadraticCurveTo(frontZ, footY0, frontZ, footY0 + 0.4);
+  s.lineTo(frontZ, footY1 - 0.15);
+  s.quadraticCurveTo(frontZ, footY1, frontZ - 0.15, footY1);
+  s.lineTo(riserF + 0.45, footY1);
+  s.quadraticCurveTo(riserF, footY1, riserF, footY1 + 0.45);
+  s.lineTo(riserF, topY - 0.2);
+  s.quadraticCurveTo(riserF, topY, riserF - 0.2, topY);
+  s.lineTo(riserB + 0.2, topY);
+  s.quadraticCurveTo(riserB, topY, riserB, topY - 0.2);
+  s.lineTo(riserB, footY1 + 0.45);
+  s.quadraticCurveTo(riserB, footY1, riserB - 0.45, footY1);
+  s.lineTo(heelZ + 0.2, footY1);
+  s.quadraticCurveTo(heelZ, footY1, heelZ, footY1 - 0.2);
   s.closePath();
-
-  const b = 0.16;
+  const b = 0.12;
   const raw = new THREE.ExtrudeGeometry(s, {
     depth: armW - 2 * b,
     bevelEnabled: true,
@@ -81,17 +84,16 @@ function createLStandGeometry(riserTopY: number): THREE.BufferGeometry {
     curveSegments: 12,
     steps: 1,
   });
-  // 将挤出轴 Z 转到世界 X（宽度居中），shape 的 +X 转到世界 -Z（后方）
-  raw.rotateY(Math.PI / 2);
-  raw.translate(-armW / 2, 0, 0);
-  // rotateY(+90°) 后 x_world = z_old，z_old ∈ [-b, armW - b]，平移 -armW/2 + b 使其居中
+  raw.rotateY(-Math.PI / 2); // shape X 直接对应局部 Z（相对铰链轴的前后偏移）
   raw.computeBoundingBox();
-  if (raw.boundingBox) {
-    const cx = (raw.boundingBox.min.x + raw.boundingBox.max.x) / 2;
-    raw.translate(-cx, 0, 0);
-  }
+  const cx = (raw.boundingBox!.min.x + raw.boundingBox!.max.x) * 0.5;
+  raw.translate(-cx, 0, 0);
   const smoothed = toCreasedNormals(raw, Math.PI / 3);
   if (smoothed !== raw) raw.dispose();
+  const n = smoothed.getAttribute('position').count;
+  const seq = new Uint32Array(n);
+  for (let i = 0; i < n; i++) seq[i] = i;
+  smoothed.setIndex(new THREE.BufferAttribute(seq, 1));
   smoothed.computeBoundingBox();
   smoothed.computeBoundingSphere();
   return smoothed;
@@ -138,7 +140,7 @@ function MonitorStudioComponent({ params, slots }: ModelRenderProps): React.JSX.
   const detailGeoms = useDisposableList(
     () => [
       new THREE.CylinderGeometry(0.55, 0.55, 6.2, 24, 1), // 0: 俯仰铰链轴
-      createSlabGeometry(5.2, 6.8, 0.35, 0.6, 0.06, 12, 2), // 1: 背部支架连接座
+      createSlabGeometry(5.2, 6.8, 0.9, 0.25, 0.05, 12, 2), // 1: 背部支架连接座（桥接铰链筒与面板背）
       new THREE.CylinderGeometry(0.14, 0.14, 0.016, 16), // 2: 顶边前摄
       createPillGeometry(0.95, 0.34, 0.08, 0.01, 8), // 3: 雷雳/USB-C 接口
     ],
@@ -220,7 +222,7 @@ function MonitorStudioComponent({ params, slots }: ModelRenderProps): React.JSX.
           <mesh
             geometry={detailGeoms[1]}
             material={bodyMat}
-            position={[0, -1.6, -PANEL_D / 2 - 0.14]}
+            position={[0, -1.6, -1.215]}
             castShadow
           />
 

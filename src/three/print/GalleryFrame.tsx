@@ -290,14 +290,14 @@ function GalleryFrameComponent({ params, slots }: ModelRenderProps) {
         <mesh
           geometry={backGeo}
           material={backMat}
-          position={[0, 0, -FRAME_DEPTH * 0.5 + 0.22]}
+          position={[0, 0, 0.18]}
           receiveShadow
         />
         {/* 画芯 */}
         <mesh
           geometry={artGeo}
           material={artMat}
-          position={[0, 0, 0.12]}
+          position={[0, 0, 0.33]}
           receiveShadow
         />
         {/* 斜切卡纸衬边 */}
@@ -305,7 +305,7 @@ function GalleryFrameComponent({ params, slots }: ModelRenderProps) {
           <mesh
             geometry={matGeo}
             material={matBoardMaterials}
-            position={[0, 0, 0.36]}
+            position={[0, 0, 0.5]}
             castShadow
             receiveShadow
           />

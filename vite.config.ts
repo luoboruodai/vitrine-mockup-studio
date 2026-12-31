@@ -4,6 +4,7 @@ import path from 'node:path';
 
 export default defineConfig({
   base: './',
+  assetsInclude: ['**/*.glb'],
   plugins: [react()],
   resolve: {
     alias: {

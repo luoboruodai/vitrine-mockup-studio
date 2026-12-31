@@ -89,10 +89,12 @@ function PhoneProComponent({ params, slots }: ModelRenderProps): React.JSX.Eleme
   const frontGlassMat = usePhysicalMaterial(
     {
       color: '#050507',
-      roughness: 0.08,
-      metalness: 0.08,
+      roughness: 0.06,
+      metalness: 0.06,
       clearcoat: 1,
-      clearcoatRoughness: 0.04,
+      clearcoatRoughness: 0.03,
+      ior: 1.52,
+      envMapIntensity: 1.25,
     },
     [],
   );
@@ -100,10 +102,11 @@ function PhoneProComponent({ params, slots }: ModelRenderProps): React.JSX.Eleme
   const backGlassMat = usePhysicalMaterial(
     {
       color: backTint,
-      roughness: 0.36,
-      metalness: 0.12,
-      clearcoat: 0.65,
-      clearcoatRoughness: 0.22,
+      roughness: 0.34,
+      metalness: 0.1,
+      clearcoat: 0.75,
+      clearcoatRoughness: 0.18,
+      envMapIntensity: 1.15,
     },
     [backTint],
   );
@@ -168,8 +171,8 @@ function PhoneProComponent({ params, slots }: ModelRenderProps): React.JSX.Eleme
       createPillGeometry(0.24, 1.08, 0.1, 0.02, 8), // 2: 音量-
       createPillGeometry(0.24, 1.68, 0.1, 0.02, 8), // 3: 电源键
       createPillGeometry(0.2, 1.18, 0.04, 0.008, 8), // 4: 相机控制键
-      createPillGeometry(0.92, 0.28, 0.06, 0.01, 8), // 5: USB-C 接口
-      new THREE.CylinderGeometry(0.052, 0.052, 0.05, 10), // 6: 扬声器孔
+      createPillGeometry(0.92, 0.28, 0.014, 0.003, 8), // 5: USB-C 接口（微凸 0.09mm，避免共面且不插地）
+      new THREE.CylinderGeometry(0.052, 0.052, 0.014, 12), // 6: 扬声器孔
       createPillGeometry(0.16, 1.32, 0.025, 0.004, 8), // 7: SIM 卡槽
       createSlabGeometry(0.08, 0.06, D * 0.86, 0.01, 0, 4, 0), // 8: 天线注塑条
     ],
@@ -183,7 +186,7 @@ function PhoneProComponent({ params, slots }: ModelRenderProps): React.JSX.Eleme
   const camCY = 5.8;
 
   return (
-    <group position={[0, H / 2, 0]}>
+    <group position={[0, H / 2 + 0.012, 0]}>
       {/* 钛金属直角中框 */}
       <mesh geometry={frameGeom} material={frameMat} castShadow receiveShadow />
 
@@ -246,38 +249,38 @@ function PhoneProComponent({ params, slots }: ModelRenderProps): React.JSX.Eleme
           radius={0.68}
           protrusion={lensProtrusion}
           ringMaterial={frameMat}
-          position={[0.76, 0.8, lensBaseZ]}
+          position={[-0.74, 0.8, lensBaseZ]}
         />
         <CameraLens
           radius={0.68}
           protrusion={lensProtrusion}
           ringMaterial={frameMat}
-          position={[0.76, -0.8, lensBaseZ]}
+          position={[-0.74, -0.8, lensBaseZ]}
         />
         <CameraLens
           radius={0.68}
           protrusion={lensProtrusion}
           ringMaterial={frameMat}
-          position={[-0.76, 0, lensBaseZ]}
+          position={[0.78, 0, lensBaseZ]}
         />
-        {/* 闪光灯 / LiDAR / 降噪麦 */}
+        {/* 闪光灯 / LiDAR 置于右列上下角，与前述三枚镜圈保留真实净距 */}
         <mesh
           geometry={flashGeom}
           material={flashMat}
           rotation={[Math.PI / 2, 0, 0]}
-          position={[-0.76, 0.78, lensBaseZ - 0.015]}
+          position={[0.92, 1.12, lensBaseZ - 0.015]}
         />
         <mesh
           geometry={lidarGeom}
           material={darkDetailMat}
           rotation={[Math.PI / 2, 0, 0]}
-          position={[-0.76, -0.78, lensBaseZ - 0.015]}
+          position={[0.92, -1.12, lensBaseZ - 0.015]}
         />
         <mesh
           geometry={micGeom}
           material={darkDetailMat}
           rotation={[Math.PI / 2, 0, 0]}
-          position={[-0.18, -1.15, lensBaseZ - 0.01]}
+          position={[0, 1.34, lensBaseZ - 0.01]}
         />
       </group>
 
@@ -333,14 +336,14 @@ function PhoneProComponent({ params, slots }: ModelRenderProps): React.JSX.Eleme
             geometry={buttonGeoms[5]}
             material={darkDetailMat}
             rotation={[Math.PI / 2, 0, 0]}
-            position={[0, -H / 2 - 0.005, 0]}
+            position={[0, -H / 2 - 0.002, 0]}
           />
           {[-2.35, -2.08, -1.81, -1.54, -1.27, 1.27, 1.54, 1.81, 2.08, 2.35].map((x) => (
             <mesh
               key={x}
               geometry={buttonGeoms[6]}
               material={darkDetailMat}
-              position={[x, -H / 2 - 0.005, 0]}
+              position={[x, -H / 2 - 0.002, 0]}
             />
           ))}
 
@@ -350,12 +353,12 @@ function PhoneProComponent({ params, slots }: ModelRenderProps): React.JSX.Eleme
               <mesh
                 geometry={buttonGeoms[8]}
                 material={antennaMat}
-                position={[x, H / 2 - 0.005, 0]}
+                position={[x, H / 2 - 0.022, 0]}
               />
               <mesh
                 geometry={buttonGeoms[8]}
                 material={antennaMat}
-                position={[x, -H / 2 + 0.005, 0]}
+                position={[x, -H / 2 + 0.022, 0]}
               />
             </React.Fragment>
           ))}

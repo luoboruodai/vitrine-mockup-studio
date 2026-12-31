@@ -8,6 +8,7 @@
 
 import type { JSX } from 'react';
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { ModelDefinition, ModelRenderProps } from '@/types/scene';
 import { useDisposable, useDisposableGroup } from './shared/hooks';
 import { metalMaterial, mixHex, plasticMaterial } from './shared/materials';
@@ -173,22 +174,46 @@ function buildFlipCapGeometries(): {
   collar.translate(0, 2.06, 0);
   collar.computeVertexNormals();
 
-  // 指压凹碗（椭圆抛物面，整体位于前面板开孔与主体前表面之间，不被遮挡）
-  const dish = parametricSurfaceGeometry(
-    (u, v, target) => {
-      const a = u * Math.PI * 2;
-      const r = v;
-      const x = Math.cos(a) * 0.66 * r;
-      const y = H / 2 + 0.06 + Math.sin(a) * 0.38 * r;
-      const z = D / 2 - 0.06 - 0.14 * (1 - r * r);
-      target.set(x, y, z);
-    },
-    32,
-    8,
-    { flipWinding: true },
-  );
+  const dish = buildThumbDishGeometry(H / 2 + 0.06);
 
   return { body, frontPlate, collar, dish };
+}
+
+function buildThumbDishGeometry(cy: number): THREE.BufferGeometry {
+  const rings = 10, seg = 40, rx = 0.68, ry = 0.4, zRim = 1.19, zCenter = 1.085;
+  const pos: number[] = [0, cy, zCenter], uv: number[] = [0.5, 0.5], idx: number[] = [];
+  for (let r = 1; r <= rings; r++) {
+    const f = r / rings, z = zRim - (zRim - zCenter) * (1 - f * f);
+    for (let i = 0; i < seg; i++) {
+      const a = (i / seg) * Math.PI * 2, x = Math.cos(a) * rx * f, y = cy + Math.sin(a) * ry * f;
+      pos.push(x, y, z); uv.push(x / (2 * rx) + 0.5, (y - cy) / (2 * ry) + 0.5);
+    }
+  }
+  for (let i = 0; i < seg; i++) idx.push(0, 1 + ((i + 1) % seg), 1 + i);
+  for (let r = 1; r < rings; r++) {
+    const b0 = 1 + (r - 1) * seg, b1 = 1 + r * seg;
+    for (let i = 0; i < seg; i++) { const j = (i + 1) % seg; idx.push(b0 + i, b0 + j, b1 + j, b0 + i, b1 + j, b1 + i); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  const n = g.getAttribute('normal') as THREE.BufferAttribute;
+  if (n.getZ(0) < 0) {
+    const ix = g.getIndex()!.array;
+    for (let i = 0; i < ix.length; i += 3) { const t = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t; }
+    g.getIndex()!.needsUpdate = true; g.computeVertexNormals();
+  }
+  return g;
+}
+
+function buildCapSeamRing(): THREE.BufferGeometry {
+  const outer = roundedRectShape(4.32, 2.54, 0.68);
+  outer.holes.push(roundedRectShape(4.23, 2.47, 0.64));
+  const g = new THREE.ExtrudeGeometry(outer, { depth: 0.012, bevelEnabled: false, curveSegments: 12 });
+  g.center(); g.rotateX(-Math.PI / 2);
+  return g;
 }
 
 export function CosmeticTube({ params, slots }: ModelRenderProps): JSX.Element {
@@ -213,8 +238,8 @@ export function CosmeticTube({ params, slots }: ModelRenderProps): JSX.Element {
     return offsetAlongNormals(geo, 0.018);
   }, [squeeze]);
 
-  const sealGeo = useDisposable(() => new THREE.BoxGeometry(SEAL_W, 1.32, SEAL_T), []);
-  const pinkedGeo = useDisposable(() => buildPinkedEdgeGeometry(), []);
+  const sealGeo = useDisposable(() => new RoundedBoxGeometry(SEAL_W + 0.02, 1.21, SEAL_T + 0.02, 2, 0.025), []);
+  const pinkedGeo = useDisposable(() => { const g = buildPinkedEdgeGeometry(); g.computeBoundingBox(); g.translate(0, SEAL_TOP - (g.boundingBox?.max.y ?? SEAL_TOP), 0); return g; }, []);
   const shoulderGeo = useDisposable(
     () =>
       latheGeometry(
@@ -231,7 +256,7 @@ export function CosmeticTube({ params, slots }: ModelRenderProps): JSX.Element {
   const screwCapGeo = useDisposable(() => latheGeometry(buildScrewCapProfile(), 96), []);
   const flipParts = useDisposableGroup(() => buildFlipCapGeometries(), []);
   const hingeGeo = useDisposable(() => new THREE.BoxGeometry(0.92, 0.34, 0.18), []);
-  const splitGeo = useDisposable(() => new THREE.BoxGeometry(4.16, 0.05, 2.38), []);
+  const splitGeo = useDisposable(() => buildCapSeamRing(), []);
 
   const tubeMat = useDisposable(() => {
     switch (finish) {
@@ -298,8 +323,8 @@ export function CosmeticTube({ params, slots }: ModelRenderProps): JSX.Element {
       <mesh geometry={frontGeo} material={frontMat} receiveShadow />
 
       {/* 扁封尾：热封压条 + 滚花齿纹 + 锯齿裁切顶边 */}
-      <mesh geometry={sealGeo} material={sealMat} position={[0, SEAL_Y0 + 0.66, 0]} castShadow receiveShadow />
-      <mesh geometry={pinkedGeo} material={capMat} position={[0, SEAL_TOP - 0.22, 0]} castShadow />
+      <mesh geometry={sealGeo} material={sealMat} position={[0, 14.155, 0]} castShadow receiveShadow />
+      <mesh geometry={pinkedGeo} material={capMat} position={[0, 0, 0]} castShadow />
 
       {/* 底部盖：翻盖 / 旋盖 */}
       {capStyle === 'flip' ? (
@@ -308,7 +333,7 @@ export function CosmeticTube({ params, slots }: ModelRenderProps): JSX.Element {
           <mesh geometry={flipParts.frontPlate} material={capMat} castShadow receiveShadow />
           <mesh geometry={flipParts.dish} material={capMat} receiveShadow />
           <mesh geometry={flipParts.collar} material={capMat} castShadow receiveShadow />
-          <mesh geometry={splitGeo} material={darkLineMat} position={[0, 2.05, 0]} />
+          <mesh geometry={splitGeo} material={darkLineMat} position={[0, 2.126, 0]} />
           <mesh geometry={hingeGeo} material={capMat} position={[0, 2.05, -1.24]} castShadow />
         </group>
       ) : (

@@ -564,6 +564,49 @@ function ModelGlyph({
         </>
       );
       break;
+    case 'pack-ceramic-mug':
+      body = (
+        <>
+          <path d="M43 17 C53 15 55 21 54 26 C53 31 48 32 43 31" {...common} strokeWidth="1.8" />
+          <path d="M21 11 L43 11 L42.6 35 C42.5 39 21.5 39 21.4 35 Z" {...common} fill="var(--af-surface)" />
+          <ellipse cx="32" cy="11" rx="11" ry="2.3" {...common} strokeWidth="1.1" />
+          <path d="M21.2 12.4 C24 13.2 40 13.2 42.8 12.4" stroke={hi} strokeWidth="1.5" fill="none" />
+          <path d="M21.5 18 L42.7 18 L42.5 29 L21.7 29 Z" fill={hi} fillOpacity={fillOp} stroke={hi} strokeWidth="0.95" />
+          <line x1="23" y1="36.2" x2="41" y2="36.2" stroke={stroke} strokeWidth="1.1" />
+        </>
+      );
+      break;
+    case 'print-street-lightbox':
+      body = (
+        <>
+          <rect x="16.5" y="3" width="31" height="2.6" rx="0.9" {...common} fill="var(--af-surface)" />
+          <rect x="18.5" y="6" width="27" height="28" rx="2.2" {...common} fill="var(--af-surface)" />
+          <rect x="22" y="9" width="20" height="22" rx="0.8" fill={hi} fillOpacity={fillOp + 0.1} stroke={hi} strokeWidth="1.1" />
+          <line x1="43.5" y1="10" x2="43.5" y2="14" stroke={stroke} strokeWidth="1.1" />
+          <rect x="29.2" y="34" width="5.6" height="6.5" {...common} fill="var(--af-surface)" />
+          <line x1="30.8" y1="35" x2="30.8" y2="39.5" stroke={hi} strokeWidth="0.9" />
+          <rect x="18" y="39.5" width="28" height="3" rx="1" {...common} />
+          <circle cx="32" cy="21" r="3.2" fill={hi} fillOpacity={0.35} />
+        </>
+      );
+      break;
+    case 'pack-skincare-set':
+      body = (
+        <>
+          <path d="M13 4 L51 4 L51 23 L13 23 Z" {...common} fill="var(--af-surface)" />
+          <rect x="18" y="7" width="28" height="12" rx="0.8" fill={hi} fillOpacity={fillOp * 0.6} stroke={hi} strokeWidth="0.9" />
+          <path d="M18 24 L23 19 L26 19 L26 36 L18 36 Z" {...common} fill="var(--af-surface)" />
+          <path d="M22 19 L22 15 L27 15 L27 17 L31 17 L31 18.5" {...common} strokeWidth="1.2" />
+          <rect x="20" y="25" width="9" height="7" fill={hi} fillOpacity={fillOp} stroke={hi} strokeWidth="0.8" />
+          <rect x="37" y="21" width="8" height="15" rx="1.5" {...common} fill="var(--af-surface)" />
+          <rect x="38" y="17" width="6" height="4" {...common} />
+          <path d="M39 17 C39 12 43 12 43 17 Z" {...common} fill={hi} fillOpacity={0.4} />
+          <rect x="38" y="25" width="6" height="6" fill={hi} fillOpacity={fillOp} stroke="none" />
+          <path d="M9 26 L55 26 L55 40 L9 40 Z" {...common} fill="var(--af-surface)" />
+          <rect x="23" y="30" width="18" height="6" rx="0.6" fill={hi} fillOpacity={fillOp} stroke={hi} strokeWidth="0.9" />
+        </>
+      );
+      break;
     default:
       body = (
         <>

@@ -5,7 +5,7 @@ import {
   DEG,
   createCurvedSheetGeometry,
   createRoundedRectShape,
-  createTornTapeGeometry,
+  mulberry32,
   pNum,
   pStr,
   slotTex,
@@ -35,6 +35,88 @@ interface TapePlacement {
   z: number;
   rotZ: number;
   seed: number;
+}
+
+function posterWarpDz(u: number, v: number, paperWarp: number): number {
+  const nx = (u - 0.5) * 2;
+  const ny = (v - 0.5) * 2;
+  const cornerDist = Math.min(
+    Math.hypot(nx + 1, ny - 1),
+    Math.hypot(nx - 1, ny - 1),
+    Math.hypot(nx + 1, ny + 1),
+    Math.hypot(nx - 1, ny + 1),
+  );
+  const free = THREE.MathUtils.smoothstep(cornerDist, 0.18, 0.85);
+  const bulge =
+    (0.28 + paperWarp * 0.52) *
+    Math.cos(nx * Math.PI * 0.5) *
+    Math.cos(ny * Math.PI * 0.48) *
+    (0.35 + free * 0.65);
+  const ripple =
+    paperWarp *
+    0.22 *
+    free *
+    Math.sin(nx * 4.6 + ny * 2.8) *
+    Math.cos(ny * 3.4 - nx * 1.6);
+  const bottomLift = paperWarp * 0.24 * free * Math.max(0, -ny) * (0.4 + 0.6 * nx * nx);
+  return bulge + ripple + bottomLift;
+}
+
+/** 贴合海报曲面与墙面落差的撕边胶带（墙段贴墙 z≈0.004，跨纸段平滑爬升贴合纸面，杜绝悬空与切纸穿模） */
+function createDrapedTapeGeometry(tp: TapePlacement, paperWarp: number): THREE.BufferGeometry {
+  const length = 6.4;
+  const width = 2.05;
+  const segL = 28;
+  const segW = 4;
+  const rng = mulberry32(101 + tp.seed * 37);
+  const jagL = Array.from({ length: segW + 1 }, (_, j) => (j === 0 || j === segW ? 0.08 : (rng() - 0.45) * 0.42 + (j % 2 === 0 ? 0.14 : -0.12)));
+  const jagR = Array.from({ length: segW + 1 }, (_, j) => (j === 0 || j === segW ? 0.06 : (rng() - 0.45) * 0.42 + (j % 2 === 0 ? -0.12 : 0.14)));
+  const cosR = Math.cos(tp.rotZ);
+  const sinR = Math.sin(tp.rotZ);
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  for (let i = 0; i <= segL; i++) {
+    const ti = i / segL;
+    const endL = Math.pow(1 - ti, 8);
+    const endR = Math.pow(ti, 8);
+    for (let j = 0; j <= segW; j++) {
+      const tj = j / segW;
+      const s = (ti - 0.5) * length + jagL[j] * endL + jagR[j] * endR;
+      const t = (tj - 0.5) * width;
+      const dx = s * cosR - t * sinR;
+      const dy = s * sinR + t * cosR;
+      const wx = tp.x + dx;
+      const wy = tp.y + dy;
+      const u = wx / POSTER_W + 0.5;
+      const v = (wy - POSTER_CENTER_Y) / POSTER_H + 0.5;
+      const inset = Math.min(u, 1 - u) * POSTER_W;
+      const insetY = Math.min(v, 1 - v) * POSTER_H;
+      const dEdge = Math.min(inset, insetY);
+      const w = THREE.MathUtils.smoothstep(dEdge, -0.6, 0.6);
+      const paperTopZ = POSTER_Z + posterWarpDz(u, v, paperWarp) + 0.012;
+      const z = (0.004 * (1 - w) + (paperTopZ + 0.006) * w);
+      positions.push(wx, wy, z);
+      uvs.push(ti, tj);
+    }
+  }
+  const cols = segW + 1;
+  for (let i = 0; i < segL; i++) {
+    for (let j = 0; j < segW; j++) {
+      const a = i * cols + j;
+      const b = a + cols;
+      const c = a + 1;
+      const d = b + 1;
+      indices.push(a, b, d, a, d, c);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
 }
 
 function PosterWallComponent({ params, slots }: ModelRenderProps) {
@@ -73,41 +155,10 @@ function PosterWallComponent({ params, slots }: ModelRenderProps) {
         segX: 24,
         segY: 32,
         deform: (u, v) => {
-          const nx = (u - 0.5) * 2;
-          const ny = (v - 0.5) * 2;
-          // 四角压贴权重：靠近四角时趋于 0
-          const cornerDist = Math.min(
-            Math.hypot(nx + 1, ny - 1),
-            Math.hypot(nx - 1, ny - 1),
-            Math.hypot(nx + 1, ny + 1),
-            Math.hypot(nx - 1, ny + 1),
-          );
-          const free = THREE.MathUtils.smoothstep(cornerDist, 0.18, 0.85);
-          // 中部微鼓气囊
-          const bulge =
-            (0.28 + paperWarp * 0.52) *
-            Math.cos(nx * Math.PI * 0.5) *
-            Math.cos(ny * Math.PI * 0.48) *
-            (0.35 + free * 0.65);
-          // 手工刷平留下的斜向浅褶皱
-          const ripple =
-            paperWarp *
-            0.22 *
-            free *
-            Math.sin(nx * 4.6 + ny * 2.8) *
-            Math.cos(ny * 3.4 - nx * 1.6);
-          // 底边微离墙
-          const bottomLift = paperWarp * 0.24 * free * Math.max(0, -ny) * (0.4 + 0.6 * nx * nx);
-          return [0, 0, bulge + ripple + bottomLift];
+          return [0, 0, posterWarpDz(u, v, paperWarp)];
         },
       }),
     [paperWarp],
-  );
-
-  // 手工撕边和纸胶带几何体（4 枚不同撕口）
-  const tapeGeos = useDisposableList(
-    () => [0, 1, 2, 3].map((i) => createTornTapeGeometry(6.4, 2.05, 101 + i * 37)),
-    [],
   );
 
   const tapePlacements = useMemo<TapePlacement[]>(() => {
@@ -162,6 +213,12 @@ function PosterWallComponent({ params, slots }: ModelRenderProps) {
     ];
   }, [tapeCount, paperWarp]);
 
+  // 手工撕边和纸胶带（按各自落点贴合纸面起伏与墙面）
+  const tapeGeos = useDisposableList(
+    () => tapePlacements.map((tp) => createDrapedTapeGeometry(tp, paperWarp)),
+    [tapePlacements, paperWarp],
+  );
+
   const wallMat = useTactileMaterial({
     preset: 'concrete',
     color: wallColor,
@@ -206,10 +263,8 @@ function PosterWallComponent({ params, slots }: ModelRenderProps) {
       {tapePlacements.map((tp, i) => (
         <mesh
           key={i}
-          geometry={tapeGeos[tp.seed % tapeGeos.length]}
+          geometry={tapeGeos[i]}
           material={tapeMat}
-          position={[tp.x, tp.y, tp.z]}
-          rotation={[0, 0, tp.rotZ]}
           castShadow
           receiveShadow
         />

@@ -67,16 +67,10 @@ function buildLiquidProfile(fillLevel: number): THREE.Vector2[] {
 /** 金属泵头肩套（中空环状剖面） */
 function buildCollarProfile(): THREE.Vector2[] {
   return new Profile()
-    .moveTo(0.84, 10.58)
-    .lineTo(1.02, 10.58)
-    .quadTo(1.06, 10.58, 1.06, 10.66, 5)
-    .lineTo(1.06, 11.72)
-    .quadTo(1.06, 11.84, 0.96, 11.84, 5)
-    .lineTo(0.8, 11.84)
-    .lineTo(0.8, 11.66)
-    .lineTo(0.84, 11.66)
-    .lineTo(0.84, 10.58)
-    .points();
+    .moveTo(0.875, 10.66).lineTo(1.02, 10.66)
+    .quadTo(1.06, 10.66, 1.06, 10.72, 5).lineTo(1.06, 11.72)
+    .quadTo(1.06, 11.84, 0.96, 11.84, 5).lineTo(0.8, 11.84)
+    .lineTo(0.8, 11.66).lineTo(0.875, 11.66).lineTo(0.875, 10.66).points();
 }
 
 /** 锁扣环（肩套上方的第二道台阶） */
@@ -92,18 +86,14 @@ function buildLockRingProfile(): THREE.Vector2[] {
 }
 
 /** 透明外盖（带顶盖与倒角的中空罩） */
-function buildOvercapProfile(): THREE.Vector2[] {
+function buildOvercapProfile(innerR = 1.58): THREE.Vector2[] {
+  const outerR = innerR + 0.11, yBot = 10.52, yTop = 14.0, yCeil = 13.84;
   return new Profile()
-    .moveTo(1.19, 10.52)
-    .lineTo(1.3, 10.52)
-    .lineTo(1.3, 13.8)
-    .quadTo(1.3, 14.0, 1.1, 14.0, 8)
-    .lineTo(0, 14.0)
-    .lineTo(0, 13.86)
-    .lineTo(1.08, 13.86)
-    .quadTo(1.19, 13.86, 1.19, 13.74, 6)
-    .lineTo(1.19, 10.52)
-    .points();
+    .moveTo(innerR, yBot).lineTo(outerR - 0.05, yBot)
+    .quadTo(outerR, yBot, outerR, yBot + 0.05, 5).lineTo(outerR, yTop - 0.12)
+    .quadTo(outerR, yTop, outerR - 0.12, yTop, 8).lineTo(0, yTop).lineTo(0, yCeil)
+    .lineTo(innerR - 0.05, yCeil).quadTo(innerR, yCeil, innerR, yCeil - 0.06, 5)
+    .lineTo(innerR, yBot).points();
 }
 
 /** 按压嘴侧影（Z-Y 平面），挤出后旋转使鸭嘴朝向 +Z */
@@ -150,10 +140,19 @@ export function SerumPumpBottle({ params, slots }: ModelRenderProps): JSX.Elemen
   const liquidGeo = useDisposable(() => latheGeometry(buildLiquidProfile(fillLevel), 48), [fillLevel]);
   const collarGeo = useDisposable(() => latheGeometry(buildCollarProfile(), 64), []);
   const lockGeo = useDisposable(() => latheGeometry(buildLockRingProfile(), 48), []);
-  const capGeo = useDisposable(() => latheGeometry(buildOvercapProfile(), 64), []);
+
   const actuatorGeo = useDisposable(() => buildActuatorGeometry(), []);
   const beadGeo = useDisposable(() => new THREE.TorusGeometry(0.9, 0.045, 10, 48), []);
-  const orificeGeo = useDisposable(() => new THREE.CylinderGeometry(0.075, 0.075, 0.08, 20), []);
+  const orificeGeo = useDisposable(() => new THREE.CylinderGeometry(0.075, 0.075, 0.06, 20), []);
+  const stemGeo = useDisposable(() => new THREE.CylinderGeometry(0.58, 0.58, 0.3, 32), []);
+  const capGeo = useDisposable(() => {
+    const p = actuatorGeo.getAttribute('position');
+    let maxR = 0;
+    for (let i = 0; i < p.count; i++) maxR = Math.max(maxR, Math.hypot(p.getX(i), p.getZ(i)));
+    return latheGeometry(buildOvercapProfile(Math.max(1.58, maxR + 0.13)), 64);
+  }, [actuatorGeo]);
+  const labelArc = 2.0 * THREE.MathUtils.degToRad(labelWrap);
+  const labelH = Math.min(4.2, labelArc / 3);
 
   const bodyMat = useDisposable(() => {
     switch (bodyMaterial) {
@@ -246,8 +245,8 @@ export function SerumPumpBottle({ params, slots }: ModelRenderProps): JSX.Elemen
       <WrapLabel
         slot={slots.label}
         profile={outerProfile}
-        yMin={3.4}
-        yMax={7.6}
+        yMin={5.5 - labelH * 0.5}
+        yMax={5.5 + labelH * 0.5}
         wrapDeg={labelWrap}
         fallbackColor="#f4f1ea"
         roughness={0.48}
@@ -256,11 +255,9 @@ export function SerumPumpBottle({ params, slots }: ModelRenderProps): JSX.Elemen
       {/* 金属泵头：肩套 + 锁扣 + 按压嘴 */}
       <mesh geometry={collarGeo} material={pumpMat} castShadow receiveShadow />
       <mesh geometry={lockGeo} material={pumpMat} castShadow receiveShadow />
+      <mesh geometry={stemGeo} material={pumpMat} position={[0, 11.9, 0]} />
       <mesh geometry={actuatorGeo} material={actuatorMat} position={[0, 12.02, 0]} castShadow receiveShadow />
-      <mesh
-        geometry={orificeGeo}
-        material={orificeMat}
-        position={[0, 12.78, 1.31]}
+      <mesh geometry={orificeGeo} material={orificeMat} position={[0, 12.78, 1.41]}
         rotation={[Math.PI / 2, 0, 0]}
       />
 

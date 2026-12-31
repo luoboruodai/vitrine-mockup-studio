@@ -53,7 +53,7 @@ function createRoundedSpineGeometry(
       positions.push(x, y, z);
       const n = new THREE.Vector3(-cosT / bulge, 0, -sinT / halfD).normalize();
       normals.push(n.x, n.y, n.z);
-      uvs.push(u, v);
+      uvs.push(1 - u, v);
     }
   }
   const cols = segArc + 1;
@@ -241,7 +241,7 @@ function BookHardcoverComponent({ params, slots }: ModelRenderProps) {
     return [
       new THREE.BoxGeometry(fw, line, 0.03), // 0: top / bottom rule
       new THREE.BoxGeometry(line, fh, 0.03), // 1: left / right rule
-      new THREE.BoxGeometry(0.14, COVER_H - 0.4, 0.04), // 2: hinge groove
+      new THREE.BoxGeometry(0.14, COVER_H - 0.4, 0.012), // 2: hinge groove
       createRoundedSpineGeometry(-halfW + 0.15, thickness + 0.02, 0.1, spineBulge + 0.025, 18), // 3: curved spine foil band
     ];
   }, [halfW, thickness, spineBulge]);
@@ -374,34 +374,34 @@ function BookHardcoverComponent({ params, slots }: ModelRenderProps) {
       <mesh
         geometry={grooveGeo}
         material={grooveMat}
-        position={[grooveX, COVER_H * 0.5, halfD + 0.005]}
+        position={[grooveX, COVER_H * 0.5, halfD + 0.033]}
       />
       <mesh
         geometry={grooveGeo}
         material={grooveMat}
-        position={[grooveX, COVER_H * 0.5, -halfD - 0.005]}
+        position={[grooveX, COVER_H * 0.5, -halfD - 0.033]}
       />
 
       {/* 封面烫金压印装饰框 */}
       <mesh
         geometry={foilHGeo}
         material={foilMat}
-        position={[boardCenterX, COVER_H - foilInset, halfD + 0.028]}
+        position={[boardCenterX, COVER_H - foilInset, halfD + 0.034]}
       />
       <mesh
         geometry={foilHGeo}
         material={foilMat}
-        position={[boardCenterX, foilInset, halfD + 0.028]}
+        position={[boardCenterX, foilInset, halfD + 0.034]}
       />
       <mesh
         geometry={foilVGeo}
         material={foilMat}
-        position={[boardCenterX - fw * 0.5, COVER_H * 0.5, halfD + 0.028]}
+        position={[boardCenterX - fw * 0.5, COVER_H * 0.5, halfD + 0.034]}
       />
       <mesh
         geometry={foilVGeo}
         material={foilMat}
-        position={[boardCenterX + fw * 0.5, COVER_H * 0.5, halfD + 0.028]}
+        position={[boardCenterX + fw * 0.5, COVER_H * 0.5, halfD + 0.034]}
       />
       {/* 书脊上下烫金箍线（贴合圆背弧度） */}
       <mesh

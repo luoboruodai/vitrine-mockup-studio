@@ -72,27 +72,50 @@ function createVinylDiscGeometry(): THREE.LatheGeometry {
   return geo;
 }
 
-/** 带圆形开窗的内袋（可露出唱片圆标） */
-function createInnerSleeveGeometry(size: number): THREE.ExtrudeGeometry {
+/** 带圆形开窗的双片内袋（前后两片纸夹住碟片，互不穿模，窗孔露出唱片圆标） */
+function createInnerSleeveGeometry(size: number): THREE.BufferGeometry {
   const half = size * 0.5;
-  const shape = new THREE.Shape();
-  shape.moveTo(-half, -half);
-  shape.lineTo(half, -half);
-  shape.lineTo(half, half);
-  shape.lineTo(-half, half);
-  shape.closePath();
-
-  const hole = new THREE.Path();
-  hole.absarc(0, 0, LABEL_R * 0.86, 0, Math.PI * 2, true);
-  shape.holes.push(hole);
-
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.04,
-    bevelEnabled: false,
-    curveSegments: 40,
-  });
-  geo.translate(0, 0, -0.02);
-  return geo;
+  const plyT = 0.016;
+  const plyOffset = DISC_T * 0.5 + 0.026;
+  const plies: THREE.BufferGeometry[] = [];
+  for (const sign of [1, -1] as const) {
+    const shape = new THREE.Shape();
+    shape.moveTo(-half, -half);
+    shape.lineTo(half, -half);
+    shape.lineTo(half, half);
+    shape.lineTo(-half, half);
+    shape.closePath();
+    const hole = new THREE.Path();
+    hole.absarc(0, 0, LABEL_R * 0.86, 0, Math.PI * 2, true);
+    shape.holes.push(hole);
+    const ply = new THREE.ExtrudeGeometry(shape, {
+      depth: plyT,
+      bevelEnabled: false,
+      curveSegments: 40,
+    });
+    const zc = sign * plyOffset;
+    ply.translate(0, 0, zc - plyT * 0.5);
+    const nonIdx = ply.toNonIndexed();
+    ply.dispose();
+    plies.push(nonIdx);
+  }
+  const merged = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal', 'uv']) {
+    const total = plies.reduce((s, g) => s + (g.getAttribute(name)?.array.length ?? 0), 0);
+    const arr = new Float32Array(total);
+    let off = 0;
+    for (const g of plies) {
+      const a = g.getAttribute(name);
+      if (a) {
+        arr.set(a.array as Float32Array, off);
+        off += a.array.length;
+      }
+    }
+    merged.setAttribute(name, new THREE.BufferAttribute(arr, name === 'uv' ? 2 : 3));
+  }
+  for (const g of plies) g.dispose();
+  merged.computeBoundingSphere();
+  return merged;
 }
 
 function VinylSleeveComponent({ params, slots }: ModelRenderProps) {
@@ -158,7 +181,22 @@ function VinylSleeveComponent({ params, slots }: ModelRenderProps) {
   const discGeo = useDisposable(() => createVinylDiscGeometry(), []);
   const labelGeo = useDisposable(() => new THREE.RingGeometry(HOLE_R, LABEL_R, 64, 1), []);
   const innerSleeveGeo = useDisposable(() => createInnerSleeveGeometry(SLEEVE_SIZE - 0.9), []);
-  const wearOverlayGeo = useDisposable(() => new THREE.PlaneGeometry(SLEEVE_SIZE - 0.2, SLEEVE_SIZE - 0.2), []);
+  const wearOverlayGeo = useDisposable(() => {
+    const geo = new THREE.PlaneGeometry(SLEEVE_SIZE - 0.2, SLEEVE_SIZE - 0.2, 20, 20);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const nx = x / halfS;
+      const ny = y / halfS;
+      const openBulge = 0.06 * Math.max(0, nx) * (1 - ny * ny);
+      const cornerCurl = sleeveWear * 0.28 * Math.pow(Math.abs(nx * ny), 2.2);
+      pos.setZ(i, openBulge + cornerCurl + 0.012);
+    }
+    pos.needsUpdate = true;
+    geo.computeVertexNormals();
+    return geo;
+  }, [halfS, sleeveWear]);
 
   const grooveTex = useDisposable(() => createVinylGrooveTexture(1024), []);
   const ringWearTex = useDisposable(() => createRingWearTexture(512), []);
@@ -266,7 +304,7 @@ function VinylSleeveComponent({ params, slots }: ModelRenderProps) {
         <mesh
           geometry={wearOverlayGeo}
           material={wearMat}
-          position={[jacketX, halfS, SLEEVE_D * 0.5 + 0.055]}
+          position={[jacketX, halfS, SLEEVE_D * 0.5 - 0.03]}
         />
       )}
       {/* 封套背面 (-Z)，绕 Y 轴翻转确保背面 UV 正向不镜像 */}

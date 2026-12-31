@@ -33,7 +33,7 @@ const BASE_H = 1.04;
 const BASE_TOP = FOOT_H + BASE_H; // 1.10
 const LID_H = 21.0;
 const LID_D = 0.38;
-const HINGE_Y = 1.2;
+const HINGE_Y = 1.3;
 const HINGE_Z = -10.2;
 
 const SCREEN_W = 30.2;
@@ -223,8 +223,8 @@ function LaptopProComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
       <mesh
         geometry={scoopGeom}
         material={darkMat}
-        rotation={[Math.PI / 2, 0, 0]}
-        position={[0, BASE_TOP - 0.08, BASE_D / 2 + 0.005]}
+        rotation={[0, 0, 0]}
+        position={[0, BASE_TOP - 0.11, BASE_D / 2 - 0.012]}
       />
 
       {/* 下沉式转轴 */}
@@ -232,7 +232,7 @@ function LaptopProComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
         geometry={detailGeoms[1]}
         material={darkMat}
         rotation={[0, 0, Math.PI / 2]}
-        position={[0, BASE_TOP - 0.02, HINGE_Z - 0.15]}
+        position={[0, HINGE_Y, HINGE_Z]}
         castShadow
       />
 
@@ -241,32 +241,32 @@ function LaptopProComponent({ params, slots }: ModelRenderProps): React.JSX.Elem
         <mesh
           geometry={detailGeoms[3]}
           material={darkMat}
-          rotation={[0, 0, Math.PI / 2]}
-          position={[-W / 2 - 0.004, 0.62, -5.8]}
+          rotation={[0, Math.PI / 2, 0]}
+          position={[-(W / 2 - 0.015), 0.62, -5.8]}
         />
         <mesh
           geometry={detailGeoms[3]}
           material={darkMat}
-          rotation={[0, 0, Math.PI / 2]}
-          position={[-W / 2 - 0.004, 0.62, -4.3]}
+          rotation={[0, Math.PI / 2, 0]}
+          position={[-(W / 2 - 0.015), 0.62, -4.3]}
         />
         <mesh
           geometry={detailGeoms[5]}
           material={darkMat}
           rotation={[0, 0, Math.PI / 2]}
-          position={[-W / 2 - 0.004, 0.62, -2.4]}
+          position={[-(W / 2 - 0.015), 0.62, -2.4]}
         />
         <mesh
           geometry={detailGeoms[4]}
           material={darkMat}
-          rotation={[0, 0, Math.PI / 2]}
-          position={[W / 2 + 0.004, 0.62, -5.6]}
+          rotation={[0, Math.PI / 2, 0]}
+          position={[W / 2 - 0.015, 0.62, -5.6]}
         />
         <mesh
           geometry={detailGeoms[4]}
           material={darkMat}
-          rotation={[0, 0, Math.PI / 2]}
-          position={[W / 2 + 0.004, 0.62, -3.2]}
+          rotation={[0, Math.PI / 2, 0]}
+          position={[W / 2 - 0.015, 0.62, -3.2]}
         />
       </group>
 
