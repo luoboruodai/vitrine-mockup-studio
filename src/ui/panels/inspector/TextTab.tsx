@@ -105,7 +105,15 @@ export function TextTab(): React.JSX.Element {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       {/* 文字模板 */}
-      <Section title="文字模板" defaultOpen>
+      <Section
+        title="文字模板"
+        defaultOpen
+        right={
+          <IconButton title="新建空白文字" onClick={() => addTextLayer()}>
+            <Plus size={14} />
+          </IconButton>
+        }
+      >
         <div className="af-grid-2" style={{ gap: 8 }}>
           {TEXT_STYLE_TEMPLATES.map((tpl) => {
             const previewText = String(tpl.id === 'signature' ? 'VITRINE' : tpl.layer.text ?? tpl.label).split('\n')[0];
@@ -117,7 +125,7 @@ export function TextTab(): React.JSX.Element {
                 onClick={(e) => handleTemplateClick(tpl, e.shiftKey)}
                 title={
                   layer
-                    ? `将「${tpl.label}」样式应用到当前文字（保留文案与位置）；Shift 点击新建图层`
+                    ? `应用「${tpl.label}」到当前文字；按住 Shift 点击则新建图层`
                     : `以「${tpl.label}」新建文字图层`
                 }
                 style={{ textAlign: 'left', padding: 8, cursor: 'pointer', gap: 4 }}
@@ -143,32 +151,17 @@ export function TextTab(): React.JSX.Element {
             );
           })}
         </div>
-        <div
-          style={{
-            marginTop: 8,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 8,
-          }}
-        >
-          <span style={{ fontSize: 'var(--af-text-2xs)', color: 'var(--af-text-dim)', lineHeight: 1.4 }}>
-            {layer ? '点击应用到当前文字 · Shift 新建' : '点击模板新建文字图层'}
-          </span>
-          <Button size="sm" variant="ghost" onClick={() => addTextLayer()}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              <Plus size={13} />
-              新建空白文字
-            </span>
-          </Button>
-        </div>
       </Section>
 
       {/* 图层列表 */}
       <Section title={`文字图层 (${textLayers.length})`} defaultOpen>
         {textLayers.length === 0 ? (
-          <div className="af-empty" style={{ padding: '8px 4px' }}>
-            点击上方模板快速添加排版
+          <div className="af-empty af-empty--row" role="status">
+            <Type size={14} aria-hidden="true" className="af-empty__icon" />
+            <span className="af-empty__text">暂无文字图层</span>
+            <Button size="sm" variant="ghost" className="af-empty__action" onClick={() => addTextLayer()}>
+              新建文字
+            </Button>
           </div>
         ) : (
           <div role="listbox" aria-label="文字图层" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -264,14 +257,14 @@ export function TextTab(): React.JSX.Element {
       </Section>
 
       {/* 排版控件 */}
-      {layer && (
+      {layer ? (
         <Section title="排版样式" defaultOpen>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <TextField
               label="文字内容"
               multiline
               value={layer.text}
-              placeholder="输入文字，支持多行"
+              placeholder="输入文字"
               onChange={(text) => patch({ text })}
             />
             <TextField
@@ -311,7 +304,7 @@ export function TextTab(): React.JSX.Element {
               max={0.5}
               step={0.005}
               unit="em"
-              format={(v) => `${v.toFixed(3)}em`}
+              format={(v) => v.toFixed(3)}
               onChange={(letterSpacing) => patch({ letterSpacing })}
             />
             <Slider
@@ -342,7 +335,17 @@ export function TextTab(): React.JSX.Element {
             />
           </div>
         </Section>
-      )}
+      ) : textLayers.length > 0 ? (
+        <Section title="排版样式" defaultOpen>
+          <div className="af-empty af-empty--row" role="status">
+            <Type size={14} aria-hidden="true" className="af-empty__icon" />
+            <span className="af-empty__text">未选中文字图层</span>
+            <Button size="sm" variant="ghost" className="af-empty__action" onClick={() => addTextLayer()}>
+              新建文字
+            </Button>
+          </div>
+        </Section>
+      ) : null}
 
       {layer && (
         <Section title="描边与底衬" defaultOpen={false}>
@@ -437,7 +440,7 @@ export function TextTab(): React.JSX.Element {
                 toast(`已删除「${layer.name}」`);
               }}
             >
-              删除该文字图层
+              删除文字
             </Button>
           </div>
         </Section>

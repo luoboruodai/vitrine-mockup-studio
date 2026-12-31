@@ -147,7 +147,7 @@ export function TransformSection({ object }: { object: SceneObject }): React.JSX
     <Section title="变换" defaultOpen>
       {disabled && (
         <div style={{ fontSize: 'var(--af-text-xs)', color: 'var(--af-warm)' }}>
-          已锁定，解锁后可改数值
+          已锁定
         </div>
       )}
       <div>

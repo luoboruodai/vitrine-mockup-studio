@@ -18,6 +18,7 @@ import {
   type MediaLoadFailure,
 } from '@/three/media';
 import { evaluateAt } from '@/anim';
+import { getModelErrorSummary, hasModelErrorBlockingExport } from '@/three/ModelErrorBoundary';
 import { computeExportSize } from './sizing';
 import { drawTextLayers, type AnyCanvas2DContext } from './textOverlay';
 import {
@@ -160,6 +161,7 @@ async function ensureExportMediaReady(): Promise<void> {
 }
 
 interface FrameRenderContext {
+  /** 导出开始时的初始画布（仅作身份基准与初始尺寸参考，drawImage 前须重新校验当前活动画布） */
   sourceCanvas: HTMLCanvasElement;
   ctx: AnyCanvas2DContext;
   textLayers: readonly TextLayer[];
@@ -173,6 +175,14 @@ interface FrameRenderContext {
   stateSnapshot: ReturnType<typeof useSceneStore.getState>;
 }
 
+/** 导出途中模型抛错进入降级后，立即中止以免从缓存画布抓出缺件画面（走既有 catch/finally 清理） */
+function throwIfModelErrorBlocksExport(): void {
+  if (!hasModelErrorBlockingExport()) return;
+  throw new Error(
+    `${getModelErrorSummary()}，已中止导出以避免产出缺件画面，请先重试恢复模型`,
+  );
+}
+
 /** 渲染第 `time` 秒的 3D 画面并合成 2D 文字图层到离屏画布 */
 async function renderCompositeFrame(rc: FrameRenderContext, time: number): Promise<void> {
   // 与 still.ts 对齐：画布 drawing buffer 尺寸尚未初始化时先等一帧 rAF，避免 0×0 画布参与合成
@@ -181,8 +191,20 @@ async function renderCompositeFrame(rc: FrameRenderContext, time: number): Promi
   }
   await renderFrameAt(time);
 
+  // 渲染期间模型可能已抛错降级；读取源画布前立即检查阻断状态，不把缺件帧画进合成画布
+  throwIfModelErrorBlocksExport();
+
+  // 上下文丢失硬重建会替换活动 <canvas>；先查模型阻断（其守卫也会让 getter 返回 null），
+  // 再核对当前活动画布身份，变化或为 null 都立即中止，绝不 drawImage 旧画布。
+  const currentCanvas = getActiveCanvas();
+  if (!currentCanvas || currentCanvas !== rc.sourceCanvas) {
+    throw new Error(
+      '导出期间 3D 画布已重建或暂不可用（可能因图形上下文丢失），已中止导出以避免输出旧帧或黑帧，请稍后重试',
+    );
+  }
+
   // 注意：renderFrameAt 内部已完成两次渲染并等待两帧 rAF 提交；这里与 still.ts 一样
-  // 在它返回后立即同步 drawImage，不能再插入 rAF / setTimeout（否则可能被后续 R3F 循环或合成步骤覆盖）。
+  // 在它返回后同步复查并立即 drawImage，不插入 rAF / setTimeout（否则可能被后续 R3F 循环或合成步骤覆盖）。
   const { ctx, width, height } = rc;
   ctx.clearRect(0, 0, width, height);
   if (rc.backgroundColor) {
@@ -191,7 +213,7 @@ async function renderCompositeFrame(rc: FrameRenderContext, time: number): Promi
   }
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(rc.sourceCanvas, 0, 0, width, height);
+  ctx.drawImage(currentCanvas, 0, 0, width, height);
 
   const pose = evaluateAt(rc.stateSnapshot, time);
   drawTextLayers(
@@ -362,15 +384,13 @@ async function resolveVideoConfigWithTimeout(params: Parameters<typeof resolveVi
 async function exportGif(params: {
   settings: ExportSettings;
   aspect: string;
+  sourceCanvas: HTMLCanvasElement;
   onProgress?: (p: number) => void;
   signal?: AbortSignal;
   startedAt: number;
 }): Promise<ExportResult> {
-  const { settings, aspect, onProgress, signal, startedAt } = params;
+  const { settings, aspect, sourceCanvas, onProgress, signal, startedAt } = params;
   const store = useSceneStore.getState();
-
-  const sourceCanvas = getActiveCanvas();
-  if (!sourceCanvas) throw new Error('画布尚未就绪，请等待 3D 场景加载完成后再导出');
 
   const viewport = getViewportSize(sourceCanvas);
   const longEdge = Math.min(settings.longEdge || GIF_MAX_LONG_EDGE, GIF_MAX_LONG_EDGE);
@@ -413,8 +433,10 @@ async function exportGif(params: {
 
     for (let i = 0; i < totalFrames; i++) {
       throwIfAborted(signal);
+      throwIfModelErrorBlocksExport();
       const t = i * stepSeconds;
       await renderCompositeFrame(rc, t);
+      throwIfModelErrorBlocksExport();
 
       const rgba = ctx.getImageData(0, 0, width, height).data;
       // 轻度预量化，显著降低噪点导致的调色板抖动与 LZW 体积
@@ -502,15 +524,13 @@ async function exportEncodedVideo(params: {
   settings: ExportSettings;
   format: Exclude<VideoFormat, 'gif'>;
   aspect: string;
+  sourceCanvas: HTMLCanvasElement;
   onProgress?: (p: number) => void;
   signal?: AbortSignal;
   startedAt: number;
 }): Promise<ExportResult> {
-  const { settings, format, aspect, onProgress, signal, startedAt } = params;
+  const { settings, format, aspect, sourceCanvas, onProgress, signal, startedAt } = params;
   const store = useSceneStore.getState();
-
-  const sourceCanvas = getActiveCanvas();
-  if (!sourceCanvas) throw new Error('画布尚未就绪，请等待 3D 场景加载完成后再导出');
 
   if (!hasWebCodecs()) {
     throw new Error('当前运行环境不支持 WebCodecs 视频编码，请升级客户端或改用 GIF / 静帧导出');
@@ -700,10 +720,12 @@ async function exportEncodedVideo(params: {
 
     for (let i = 0; i < totalFrames; i++) {
       throwIfAborted(signal);
+      throwIfModelErrorBlocksExport();
       if (encoderError !== null) throw encoderError;
 
       const t = i / fps;
       await renderCompositeFrame(rc, t);
+      throwIfModelErrorBlocksExport();
       // 渲染期间编码器可能已经异步报错并关闭，先检查 encoderError 以免 encode 抛出掩盖根因的 InvalidStateError
       if (encoderError !== null) throw encoderError;
 
@@ -869,17 +891,30 @@ export async function exportVideo(
 
   try {
     throwIfAborted(signal);
+    // 在导出开始时锁定初始画布身份（覆盖媒体等待与编码配置探测期间发生的硬重建），供逐帧比对
+    const initialSourceCanvas = getActiveCanvas();
+    if (!initialSourceCanvas) {
+      throw new Error('画布尚未就绪，请等待 3D 场景加载完成后再导出');
+    }
     // 抓帧前先等媒体贴图就绪；若视频素材或全部素材失败则在此中止，finally 会复位 exporting
     await ensureExportMediaReady();
     throwIfAborted(signal);
     const format: VideoFormat = settings.videoFormat ?? 'mp4';
     const result =
       format === 'gif'
-        ? await exportGif({ settings, aspect: store.aspect, onProgress, signal, startedAt })
+        ? await exportGif({
+            settings,
+            aspect: store.aspect,
+            sourceCanvas: initialSourceCanvas,
+            onProgress,
+            signal,
+            startedAt,
+          })
         : await exportEncodedVideo({
             settings,
             format,
             aspect: store.aspect,
+            sourceCanvas: initialSourceCanvas,
             onProgress,
             signal,
             startedAt,

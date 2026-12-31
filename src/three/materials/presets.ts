@@ -15,6 +15,7 @@ import {
   getProceduralTexture,
   getVinylGrooveTexture,
 } from './procedural';
+import { bindTextileMaterialMaps } from './textiles';
 
 export type MaterialPresetId =
   | 'aluminum'
@@ -46,6 +47,15 @@ export interface MaterialOptions {
   thickness?: number;
   clearcoat?: number;
   sheen?: number;
+  sheenColor?: string;
+  sheenRoughness?: number;
+  normalScale?: number;
+  normalRepeat?: readonly [number, number];
+  aoMapIntensity?: number;
+  diffuseRoughness?: number;
+  specularIntensity?: number;
+  /** 带印花 map 时默认弱化绒毛 sheen/AO 并柔化织纹法线以保护印花清晰，设 false 可关闭 */
+  preservePrint?: boolean;
   map?: THREE.Texture | null;
   emissiveMap?: THREE.Texture | null;
   emissiveIntensity?: number;
@@ -241,117 +251,105 @@ function buildBaseRecipe(id: MaterialPresetId): PresetRecipe {
     }
 
     case 'clay': {
-      const heightTex = getProceduralTexture('noise', 512);
-      const normal = repeatedClone(normalFromHeight(heightTex, 1.35), 4, owned);
-      const bump = repeatedClone(getProceduralTexture('paper', 512), 3, owned);
       const material = new THREE.MeshPhysicalMaterial({
         color: '#efeae1',
         metalness: 0.0,
-        roughness: 0.9,
-        diffuseRoughness: 0.65,
-        sheen: 0.18,
+        roughness: 0.96,
+        diffuseRoughness: 0.78,
+        sheen: 0.16,
         sheenColor: new THREE.Color('#f7f2e8'),
         sheenRoughness: 0.92,
-        specularIntensity: 0.35,
-        normalMap: normal,
-        normalScale: new THREE.Vector2(0.35, 0.35),
-        bumpMap: bump,
-        bumpScale: 0.024,
-        envMapIntensity: 0.95,
+        specularIntensity: 0.28,
+        ior: 1.5,
+        envMapIntensity: 0.9,
       });
-      trackOwnedTextures(material, owned);
+      bindTextileMaterialMaps(material, 'clay-pores', {
+        repeat: [2.5, 2.5],
+        normalScale: 0.42,
+        aoMapIntensity: 0.3,
+      });
       return { material, sheenTintMix: 0.55 };
     }
 
     case 'paper': {
-      const heightTex = getProceduralTexture('paper', 512);
-      const normal = repeatedClone(normalFromHeight(heightTex, 1.8), 3, owned);
-      const bump = repeatedClone(heightTex, 3, owned);
       const material = new THREE.MeshPhysicalMaterial({
         color: '#f6f3ec',
         metalness: 0.0,
-        roughness: 0.88,
+        roughness: 0.92,
         diffuseRoughness: 0.5,
-        sheen: 0.08,
+        sheen: 0.14,
         sheenColor: new THREE.Color('#ffffff'),
         sheenRoughness: 0.9,
-        specularIntensity: 0.3,
-        normalMap: normal,
-        normalScale: new THREE.Vector2(0.3, 0.3),
-        bumpMap: bump,
-        bumpScale: 0.02,
-        envMapIntensity: 0.95,
+        specularIntensity: 0.28,
+        envMapIntensity: 0.92,
       });
-      trackOwnedTextures(material, owned);
+      bindTextileMaterialMaps(material, 'cotton-paper', {
+        repeat: [3.5, 3.5],
+        normalScale: 0.36,
+        aoMapIntensity: 0.2,
+      });
       return { material, sheenTintMix: 0.65 };
     }
 
     case 'kraft': {
-      const heightTex = getProceduralTexture('paper', 512);
-      const normal = repeatedClone(normalFromHeight(heightTex, 2.4), 4, owned);
-      const bump = repeatedClone(heightTex, 4, owned);
       const material = new THREE.MeshPhysicalMaterial({
         color: '#c9a882',
         metalness: 0.0,
-        roughness: 0.92,
-        diffuseRoughness: 0.6,
-        sheen: 0.1,
+        roughness: 0.95,
+        diffuseRoughness: 0.58,
+        sheen: 0.12,
         sheenColor: new THREE.Color('#dfc5a4'),
-        sheenRoughness: 0.95,
-        specularIntensity: 0.25,
-        normalMap: normal,
-        normalScale: new THREE.Vector2(0.45, 0.45),
-        bumpMap: bump,
-        bumpScale: 0.03,
-        envMapIntensity: 0.92,
+        sheenRoughness: 0.94,
+        specularIntensity: 0.24,
+        envMapIntensity: 0.9,
       });
-      trackOwnedTextures(material, owned);
+      bindTextileMaterialMaps(material, 'cotton-paper', {
+        repeat: [3, 3],
+        normalScale: 0.48,
+        aoMapIntensity: 0.24,
+      });
       return { material, sheenTintMix: 0.45 };
     }
 
     case 'fabric': {
-      const heightTex = getProceduralTexture('fabric', 512);
-      const normal = repeatedClone(normalFromHeight(heightTex, 2.2), 6, owned);
-      const bump = repeatedClone(heightTex, 6, owned);
       const material = new THREE.MeshPhysicalMaterial({
         color: '#ece7dc',
         metalness: 0.0,
-        roughness: 0.86,
-        diffuseRoughness: 0.4,
-        sheen: 0.6,
+        roughness: 0.92,
+        diffuseRoughness: 0.55,
+        sheen: 0.55,
         sheenColor: new THREE.Color('#faf6ee'),
         sheenRoughness: 0.8,
-        specularIntensity: 0.25,
-        normalMap: normal,
-        normalScale: new THREE.Vector2(0.55, 0.55),
-        bumpMap: bump,
-        bumpScale: 0.035,
+        specularIntensity: 0.3,
         envMapIntensity: 0.95,
       });
-      trackOwnedTextures(material, owned);
+      // 粗支帆布经纬交织（粗纱冠、捻纹与竹节，明显 over/under 起伏）
+      bindTextileMaterialMaps(material, 'canvas', {
+        repeat: [3, 3],
+        normalScale: 0.85,
+        aoMapIntensity: 0.45,
+      });
       return { material, sheenTintMix: 0.55 };
     }
 
     case 'denim': {
-      const heightTex = getProceduralTexture('fabric', 512);
-      const normal = repeatedClone(normalFromHeight(heightTex, 2.6), 8, owned);
-      const bump = repeatedClone(heightTex, 8, owned);
       const material = new THREE.MeshPhysicalMaterial({
         color: '#2f4260',
         metalness: 0.0,
-        roughness: 0.84,
-        diffuseRoughness: 0.45,
+        roughness: 0.88,
+        diffuseRoughness: 0.5,
         sheen: 0.6,
         sheenColor: new THREE.Color('#8ea4c8'),
         sheenRoughness: 0.8,
         specularIntensity: 0.28,
-        normalMap: normal,
-        normalScale: new THREE.Vector2(0.65, 0.65),
-        bumpMap: bump,
-        bumpScale: 0.04,
         envMapIntensity: 0.95,
       });
-      trackOwnedTextures(material, owned);
+      // 丹宁本为 3/1 斜纹，斜向纹路比平纹更贴近真实牛仔布
+      bindTextileMaterialMaps(material, 'twill', {
+        repeat: [6, 6],
+        normalScale: 0.7,
+        aoMapIntensity: 0.4,
+      });
       return { material, sheenTintMix: 0.5 };
     }
 
@@ -486,6 +484,7 @@ function buildBaseRecipe(id: MaterialPresetId): PresetRecipe {
 function applyMaterialOptions(
   recipe: PresetRecipe,
   opts?: MaterialOptions,
+  id?: MaterialPresetId,
 ): THREE.MeshPhysicalMaterial {
   const mat = recipe.material;
   if (!opts) return mat;
@@ -536,6 +535,53 @@ function applyMaterialOptions(
     mat.emissiveIntensity = opts.emissiveIntensity;
   }
 
+  if (opts.sheenRoughness !== undefined) mat.sheenRoughness = opts.sheenRoughness;
+  if (opts.aoMapIntensity !== undefined) mat.aoMapIntensity = opts.aoMapIntensity;
+  if (opts.diffuseRoughness !== undefined) mat.diffuseRoughness = opts.diffuseRoughness;
+  if (opts.specularIntensity !== undefined) mat.specularIntensity = opts.specularIntensity;
+
+  // 印花保护：当织物/纸张表面承载外部印花贴图时，油墨填充纱沟使微起伏变柔，
+  // 同时降低绒毛边缘光与纱沟 AO 对印花的覆盖，保证图案清晰且仍随织物起伏。
+  const isFabricPreset = id === 'fabric' || id === 'denim';
+  const isPaperPreset = id === 'paper' || id === 'kraft';
+  if (opts.preservePrint !== false && opts.map != null && (isFabricPreset || isPaperPreset)) {
+    if (isFabricPreset) {
+      mat.normalScale.multiplyScalar(0.52);
+      mat.sheen *= 0.4;
+      mat.sheenRoughness = Math.max(mat.sheenRoughness, 0.82);
+      mat.aoMapIntensity *= 0.28;
+    } else {
+      mat.normalScale.multiplyScalar(0.72);
+      mat.sheen *= 0.55;
+      mat.aoMapIntensity *= 0.4;
+    }
+
+    // 帆布手提袋印花补丁 UV 覆盖袋身 UV 子区间 u∈[0.16,0.84]、v∈[0.08,0.86]：
+    // 将贴花织纹 UV 映射回同一子区间，使印花处织纹与袋身同相位连续。
+    if (id === 'fabric' && mat.normalMap) {
+      const baseRx = mat.normalMap.repeat.x;
+      const baseRy = mat.normalMap.repeat.y;
+      const maps = new Set<THREE.Texture>();
+      for (const tex of [mat.normalMap, mat.roughnessMap, mat.aoMap]) {
+        if (tex) maps.add(tex);
+      }
+      for (const tex of maps) {
+        tex.repeat.set(baseRx * 0.68, baseRy * 0.78);
+        tex.offset.set(0.16 * baseRx, 0.08 * baseRy);
+      }
+    }
+  }
+
+  if (opts.sheenColor !== undefined) mat.sheenColor.set(opts.sheenColor);
+  if (opts.normalScale !== undefined) mat.normalScale.set(opts.normalScale, opts.normalScale);
+  if (opts.normalRepeat !== undefined) {
+    const maps = new Set<THREE.Texture>();
+    for (const tex of [mat.normalMap, mat.roughnessMap, mat.aoMap]) {
+      if (tex) maps.add(tex);
+    }
+    for (const tex of maps) tex.repeat.set(opts.normalRepeat[0], opts.normalRepeat[1]);
+  }
+
   mat.needsUpdate = true;
   return mat;
 }
@@ -549,7 +595,7 @@ export function createPresetMaterial(
   opts?: MaterialOptions,
 ): THREE.Material {
   const recipe = buildBaseRecipe(id);
-  const material = applyMaterialOptions(recipe, opts);
+  const material = applyMaterialOptions(recipe, opts, id);
   material.name = `vitrine:preset:${id}`;
   return material;
 }
@@ -570,6 +616,15 @@ export function usePresetMaterial(
   const thickness = opts?.thickness;
   const clearcoat = opts?.clearcoat;
   const sheen = opts?.sheen;
+  const sheenColor = opts?.sheenColor;
+  const sheenRoughness = opts?.sheenRoughness;
+  const normalScale = opts?.normalScale;
+  const normalRepeatX = opts?.normalRepeat?.[0];
+  const normalRepeatY = opts?.normalRepeat?.[1];
+  const aoMapIntensity = opts?.aoMapIntensity;
+  const diffuseRoughness = opts?.diffuseRoughness;
+  const specularIntensity = opts?.specularIntensity;
+  const preservePrint = opts?.preservePrint;
   const map = opts?.map;
   const emissiveMap = opts?.emissiveMap;
   const emissiveIntensity = opts?.emissiveIntensity;
@@ -586,6 +641,14 @@ export function usePresetMaterial(
         thickness,
         clearcoat,
         sheen,
+        sheenColor,
+        sheenRoughness,
+        normalScale,
+        normalRepeat: normalRepeatX !== undefined && normalRepeatY !== undefined ? [normalRepeatX, normalRepeatY] : undefined,
+        aoMapIntensity,
+        diffuseRoughness,
+        specularIntensity,
+        preservePrint,
         map,
         emissiveMap,
         emissiveIntensity,
@@ -601,6 +664,15 @@ export function usePresetMaterial(
       thickness,
       clearcoat,
       sheen,
+      sheenColor,
+      sheenRoughness,
+      normalScale,
+      normalRepeatX,
+      normalRepeatY,
+      aoMapIntensity,
+      diffuseRoughness,
+      specularIntensity,
+      preservePrint,
       map,
       emissiveMap,
       emissiveIntensity,

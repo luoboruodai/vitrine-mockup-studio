@@ -1,14 +1,16 @@
 /**
- * 8 个纯程序化 Lightformer 环境（S07 独占）
+ * 8 个纯程序化商业摄影环境（Vitrine 1.4.0 · 第 3 席参考转化强化）
  *
  * 零外部 HDR / EXR 文件：由 `<Environment frames={1}>` 在虚拟立方体空间内烘焙
- * 「无缝柔光天穹（Cyc）+ 羽化条形柔光箱 + 负补光黑旗 + 轮廓条光」为 HDR 环境贴图。
+ * 「无缝柔光天穹（Cyc + 背墙柔光池）+ 扩散布渐变柔光箱 + 窗格面光阵列 + 负补光黑旗 + 轮廓条光」为 HDR 环境贴图。
  *
- * 商业产品摄影要点：
- * - 用连续渐变的影棚天穹替代纯黑虚空，避免金属（metalness 高、无漫反射）反射到黑洞而死黑；
- * - 柔光箱边缘按亮度羽化到背景天穹（alpha 混合，不是乘黑），在金属与玻璃盖板上形成
- *   「核心亮、边缘柔」的条形高光，不会在熄屏玻璃上切出硬地平线；
- * - 负补光黑旗（低亮度、羽化遮罩）压住局部反射，给浅色/银色金属切出深色轮廓层次。
+ * 1.4.0 依据 research/pinterest-studio/NOTES-CHROME.md（Chrome 补抓 64 张参考，实看 40 张）强化真实感与区分度：
+ * - 窗格日光：美术馆天窗（2×3 天窗格 + 侧高窗 + 橡木地面反弹）与工业 Loft（2×3 暖日光窗格 + 冷蓝天光 + 斜射窗光条）
+ *   用低羽化、留棂距的独立窗格面光切出真实窗棂反射线，对应窗边日光参考的窗影与暖冷对比；
+ * - 丝绸柔光包裹：柔光棚引入大面积柔光包裹与绸脊条形高光、减轻黑旗死黑以保留棉麻褶皱暖灰层次；
+ *   陶土白棚去掉深黑旗，改四周柔光 + 底部白色反光板包裹，key:fill 约 2:1 主打高调无硬影；
+ * - 单侧重劈光与低角度暖阳：暗调轮廓强化左劈光与暖顶光池（压暗正补）；日落暖阳改为琥珀金低日轮对撞深青蓝天空冷补；
+ * - 色温层次与绘制顺序不变量保持：天穹/宽补 → 负补光黑旗 → 主光/窗格/绸脊条光 → 轮廓光（renderOrder 按数组序递增）。
  */
 
 import type { HdriPresetId, Vec3 } from '@/types/scene';
@@ -37,16 +39,28 @@ export interface LightformerSpec {
   feather?: number;
   /** 最大不透明度 0..1（负补光黑旗用来控制压暗深度），默认 1 */
   opacity?: number;
-  /** 羽化轮廓：box 柔光箱 / strip 条形灯（横向软、纵向长）/ radial 圆形柔光 */
-  profile?: 'box' | 'strip' | 'radial';
+  /** 羽化轮廓：box 柔光箱 / strip 条形灯（横向软、纵向长）/ radial 圆形柔光 / flag 黑旗负补光 */
+  profile?: 'box' | 'strip' | 'radial' | 'flag';
+  /** 扩散布中心→边缘亮度衰减权重 0..1（0 均匀发光板，1 强中心亮斑滚降），黑旗默认 0 */
+  falloff?: number;
 }
 
-/** 无缝影棚天穹三段色（天顶 / 地平线柔光带 / 地面反弹），全部在线性空间参与 HDR 烘焙 */
+/** 无缝影棚天穹三段色（天顶 / 地平线柔光带 / 地面反弹）+ 背墙柔光池，全部在线性空间参与 HDR 烘焙 */
 export interface StudioCycSpec {
   zenith: string;
   horizon: string;
   nadir: string;
   intensity: number;
+  /** 背墙径向柔光池颜色（影棚背景灯渐变），默认白色 */
+  glowColor?: string;
+  /** 背墙柔光池强度，默认 0 */
+  glowStrength?: number;
+  /** 背墙柔光池方向（单位向量即可），默认 [0, 0.15, -1] */
+  glowDir?: Vec3;
+  /** 背墙柔光池聚拢指数（越大越聚拢），默认 5 */
+  glowSharpness?: number;
+  /** 天穹水平方位明暗偏向强度 0..1，默认 0.06 */
+  azimuth?: number;
 }
 
 /** 场景直接补光（在 IBL 之上叠加细腻明暗方向与轮廓，倍率均再乘 environment.intensity） */
@@ -68,208 +82,255 @@ export const HDRI_PRESETS: HdriPresetMeta[] = [
   {
     id: 'studio-soft',
     label: '柔光棚',
-    blurb: '顶部大柔光箱配双侧条形光与负补光旗，金属边缘分明、高光柔和',
-    swatch: 'linear-gradient(165deg, #ffffff 0%, #ece9e2 52%, #b9b5ad 100%)',
+    blurb: '暖白柔光包裹配双绸脊条光与浅灰负补，棉麻褶皱留灰阶、边缘轮廓分明',
+    swatch: 'linear-gradient(165deg, #fff6ea 0%, #e8ebf1 54%, #b7b2a9 100%)',
   },
   {
     id: 'studio-dark',
     label: '暗调轮廓',
-    blurb: '背后强边缘光勾出轮廓，正面只留一丝补光，深色背景绝配',
-    swatch: 'linear-gradient(160deg, #343a4a 0%, #16181f 48%, #07080a 100%)',
+    blurb: '左侧劈光与后方双轮廓光切出亮边，顶部一小束暖光，正面补光极弱',
+    swatch: 'linear-gradient(160deg, #343d52 0%, #151821 48%, #06070a 100%)',
   },
   {
     id: 'gallery-daylight',
     label: '美术馆天窗',
-    blurb: '高色温顶光阵列加白墙漫反射，像午后三点的展厅',
-    swatch: 'linear-gradient(180deg, #eaf3ff 0%, #f7f5f0 54%, #d3cfc7 100%)',
+    blurb: '2×3 天窗格与左侧高窗冷日光，配暖橡木地板反弹与石灰墙柔光',
+    swatch: 'linear-gradient(180deg, #e6f2ff 0%, #f6f4ee 54%, #d5c3a3 100%)',
   },
   {
     id: 'golden-hour',
     label: '日落暖阳',
-    blurb: '低角度橙金主光斜切进来，另一侧留住冷蓝天空过渡',
-    swatch: 'linear-gradient(165deg, #7ea6dc 0%, #f2b279 50%, #a8542a 100%)',
+    blurb: '低角度琥珀金太阳斜切长影，另一侧深青蓝天空冷补形成冷暖对比',
+    swatch: 'linear-gradient(165deg, #4f8ec4 0%, #f2a24b 50%, #9e5330 100%)',
   },
   {
     id: 'neon-night',
     label: '赛博霓虹',
-    blurb: '品红与青色双侧条状光对撞，夜幕里的 Y2K 金属反光',
-    swatch: 'linear-gradient(115deg, #ff2ea6 0%, #1d1033 48%, #22e6ff 100%)',
+    blurb: '品红与青色白热灯芯外包柔晕，黑旗隔色切出玻璃与金属细亮线',
+    swatch: 'linear-gradient(115deg, #ff2ea6 0%, #180d2e 48%, #22e6ff 100%)',
   },
   {
     id: 'concrete-loft',
     label: '工业 Loft',
-    blurb: '单侧钢窗冷光切割空间，水泥地与木色回弹一层暖意',
-    swatch: 'linear-gradient(110deg, #dce9f7 0%, #878d96 46%, #bd9576 100%)',
+    blurb: '左侧 2×3 钢窗格暖日光斜射进屋，冷蓝天光补暗部，木地板回弹暖意',
+    swatch: 'linear-gradient(110deg, #ffe8c2 0%, #9aaec2 48%, #b58c64 100%)',
   },
   {
     id: 'clay-white',
     label: '陶土白棚',
-    blurb: '全方位包裹式柔光，几乎不留硬影，素白陶土装置专属',
-    swatch: 'linear-gradient(180deg, #ffffff 0%, #f7f4ee 58%, #e4dfd5 100%)',
+    blurb: '四周柔光加底部白色反光板包裹，无黑旗硬影，适合白瓶与浅色静物',
+    swatch: 'linear-gradient(180deg, #ffffff 0%, #faf6ef 58%, #e7e1d6 100%)',
   },
   {
     id: 'sunset-dune',
     label: '沙漠暮色',
-    blurb: '暖粉天空与沙色地面反射交融，温柔得像沙丘装置现场',
-    swatch: 'linear-gradient(180deg, #f6bcc6 0%, #eba18c 46%, #cfa67b 100%)',
+    blurb: '低角度灰粉珊瑚光配赤陶沙地反射，左侧淡紫罗兰冷补拉开层次',
+    swatch: 'linear-gradient(180deg, #e8b7c6 0%, #efa38c 46%, #b98762 100%)',
   },
 ];
 
 /**
- * 每个环境的面光编排（按绘制顺序由柔到底、由底到轮廓叠加）。
- * 约定：+Y 为天顶，-Y 为地面，+Z 为相机正面方向。
+ * 每个环境的面光编排（按绘制顺序叠加：天穹 → 宽柔补/地面反弹 → 负补光黑旗 → 主光/窗格 → 绸脊与轮廓条光）。
+ * 约定：+Y 为天顶，-Y 为地面，+Z 为相机正面方向（背墙方向为 -Z）。
  */
 export const HDRI_LIGHTFORMERS: Record<HdriPresetId, LightformerSpec[]> = {
-  // 柔光棚：大顶柔光箱 + 双侧竖条柔光箱 + 后缘双轮廓条光 + 柔正面纱光 + 两块羽化负补光黑旗
+  // 柔光棚：柔光包裹（fabric_52/54）+ 棉麻褶皱暖灰层次（apparel_00/07）：宽冷补+底部暖反弹 → 浅灰轻旗 → 暖白主柔光 → 绸脊条光 → 双侧后缘光
   'studio-soft': [
-    { form: 'rect', color: '#fff8ef', intensity: 3.2, position: [-3.5, 8, 3.5], scale: [10, 8], profile: 'box', feather: 0.58 },
-    { form: 'rect', color: '#ffffff', intensity: 2.6, position: [0, 8.5, -0.5], scale: [9, 2.8], profile: 'strip', feather: 0.5 },
-    { form: 'rect', color: '#f7f9ff', intensity: 3.4, position: [-7.5, 2.0, 2.5], scale: [2.6, 11], profile: 'strip', feather: 0.42 },
-    { form: 'rect', color: '#fff4e8', intensity: 2.7, position: [7.5, 2.0, 2.0], scale: [2.2, 11], profile: 'strip', feather: 0.45 },
-    { form: 'rect', color: '#f6f4f0', intensity: 1.05, position: [0, 6.5, 9], scale: [12, 5], profile: 'box', feather: 0.85 },
-    { form: 'rect', color: '#121317', intensity: 1, opacity: 0.88, position: [-5.2, 0.6, 6.2], scale: [2.4, 9], profile: 'strip', feather: 0.38 },
-    { form: 'rect', color: '#141519', intensity: 1, opacity: 0.84, position: [5.8, 0.4, 5.6], scale: [2.2, 9], profile: 'strip', feather: 0.4 },
-    { form: 'rect', color: '#ffffff', intensity: 4.6, position: [-5.8, 3.0, -6.2], scale: [1.5, 11], profile: 'strip', feather: 0.36 },
-    { form: 'rect', color: '#f4f8ff', intensity: 4.2, position: [5.8, 3.0, -6.2], scale: [1.5, 11], profile: 'strip', feather: 0.36 },
+    { form: 'rect', color: '#e6eeff', intensity: 1.7, position: [7.5, 4.5, 4.5], scale: [10, 10], profile: 'box', feather: 0.88, falloff: 0.3 },
+    { form: 'rect', color: '#f5e6d0', intensity: 1.1, position: [0, -6, 4], scale: [14, 8], profile: 'box', feather: 0.85, falloff: 0.25 },
+    { form: 'rect', color: '#4a463f', intensity: 1, opacity: 0.55, position: [-6.4, 0.8, 6.0], scale: [2.0, 9], profile: 'flag', feather: 0.4 },
+    { form: 'rect', color: '#555049', intensity: 1, opacity: 0.45, position: [6.4, 0.6, 6.4], scale: [1.8, 8], profile: 'flag', feather: 0.45 },
+    { form: 'rect', color: '#fff3e4', intensity: 9.0, position: [-5.2, 7.8, 5.8], scale: [10.5, 8.5], profile: 'box', feather: 0.68, falloff: 0.58 },
+    { form: 'rect', color: '#fbf8ff', intensity: 6.2, position: [7.2, 2.6, 2.2], scale: [1.7, 11], profile: 'strip', feather: 0.5, falloff: 0.68 },
+    { form: 'rect', color: '#ffffff', intensity: 5.2, position: [-1.2, 9.2, 1.5], scale: [9, 1.8], profile: 'strip', feather: 0.55, falloff: 0.5 },
+    { form: 'rect', color: '#fff5ea', intensity: 15, position: [-6.4, 3.2, -6.6], scale: [1.2, 11], profile: 'strip', feather: 0.38, falloff: 0.5 },
+    { form: 'rect', color: '#dceaff', intensity: 12.5, position: [6.5, 3.0, -6.4], scale: [1.2, 11], profile: 'strip', feather: 0.4, falloff: 0.5 },
   ],
 
-  // 暗调轮廓：背后双强羽化条光 + 顶部窄条 + 极弱正面补光 + 两侧深色负补光
+  // 暗调轮廓：单侧重劈光（studio_11）+ 顶部暖光池（fabric_49/gallery_31）+ 冷后缘光剑 + 极弱正补与深黑旗吞杂光
   'studio-dark': [
-    { form: 'rect', color: '#ffffff', intensity: 5.6, position: [-5, 2.4, -6], scale: [1.6, 10], profile: 'strip', feather: 0.38 },
-    { form: 'rect', color: '#dfe8ff', intensity: 4.8, position: [5.5, 2, -5.5], scale: [1.4, 9], profile: 'strip', feather: 0.4 },
-    { form: 'rect', color: '#f4f6ff', intensity: 2.6, position: [0, 6.8, -1.5], scale: [7, 1.8], profile: 'strip', feather: 0.5 },
-    { form: 'rect', color: '#cfd6e4', intensity: 0.35, position: [0, 4, 8], scale: [7, 5], profile: 'box', feather: 0.85 },
-    { form: 'rect', color: '#0c0e14', intensity: 1, opacity: 0.7, position: [-7, 1, 4], scale: [4, 10], profile: 'box', feather: 0.5 },
-    { form: 'rect', color: '#0c0e14', intensity: 1, opacity: 0.7, position: [7, 1, 4], scale: [4, 10], profile: 'box', feather: 0.5 },
+    { form: 'rect', color: '#aebdd8', intensity: 0.35, position: [0, 2.5, 9.5], scale: [7, 5], profile: 'box', feather: 0.9, falloff: 0.45 },
+    { form: 'rect', color: '#030407', intensity: 1, opacity: 0.97, position: [-6.8, 1.2, 5.5], scale: [4.5, 12], profile: 'flag', feather: 0.22 },
+    { form: 'rect', color: '#030407', intensity: 1, opacity: 0.97, position: [7.6, 1.2, 4.5], scale: [5, 12], profile: 'flag', feather: 0.22 },
+    { form: 'rect', color: '#fff1de', intensity: 18, position: [-8.6, 3.6, 1.8], scale: [2.6, 11], profile: 'strip', feather: 0.32, falloff: 0.55 },
+    { form: 'circle', color: '#ffdfae', intensity: 12, position: [-3.2, 8.8, 2.2], scale: 4.2, profile: 'radial', feather: 0.7, falloff: 0.65 },
+    { form: 'rect', color: '#eef4ff', intensity: 9, position: [0.5, 8.6, -1.2], scale: [7, 1.1], profile: 'strip', feather: 0.4, falloff: 0.6 },
+    { form: 'rect', color: '#ffffff', intensity: 26, position: [-6.2, 2.8, -6.4], scale: [1.0, 12], profile: 'strip', feather: 0.3, falloff: 0.45 },
+    { form: 'rect', color: '#cfe2ff', intensity: 20, position: [6.4, 2.6, -6.0], scale: [1.05, 11], profile: 'strip', feather: 0.32, falloff: 0.45 },
   ],
 
-  // 美术馆天窗：高色温天窗长条阵列 + 斜射北光 + 白墙柔反弹
+  // 美术馆天窗：暖橡木地板反弹（gallery_24）+ 左侧 3 扇竖高窗 + 2×3 低羽化天窗格（留棂距）+ 柔和后顶轮廓
   'gallery-daylight': [
-    { form: 'rect', color: '#f0f6ff', intensity: 3.4, position: [-3.4, 7, 0.5], scale: [2.8, 10], profile: 'strip', feather: 0.45 },
-    { form: 'rect', color: '#f4f8ff', intensity: 3.8, position: [0, 7.2, 0.5], scale: [2.8, 10], profile: 'strip', feather: 0.45 },
-    { form: 'rect', color: '#f0f6ff', intensity: 3.2, position: [3.4, 7, 0.5], scale: [2.8, 10], profile: 'strip', feather: 0.45 },
-    { form: 'rect', color: '#e6f0ff', intensity: 2.0, position: [0, 4.8, -7], scale: [12, 4], profile: 'box', feather: 0.55 },
-    { form: 'rect', color: '#f7f4ee', intensity: 1.2, position: [-8, 2, 1], scale: [6, 9], profile: 'box', feather: 0.6 },
-    { form: 'rect', color: '#f5f2ec', intensity: 1.1, position: [8, 2, 1], scale: [6, 9], profile: 'box', feather: 0.6 },
+    { form: 'rect', color: '#e6c699', intensity: 1.9, position: [0, -7, 1], scale: [16, 16], profile: 'box', feather: 0.75, falloff: 0.3 },
+    { form: 'rect', color: '#ffe7c8', intensity: 2.0, position: [9, 3.2, 0.5], scale: [6, 10], profile: 'box', feather: 0.8, falloff: 0.4 },
+    { form: 'rect', color: '#3a3d44', intensity: 1, opacity: 0.32, position: [5.6, -0.6, 7.4], scale: [3, 6], profile: 'flag', feather: 0.5 },
+    { form: 'rect', color: '#e8f3ff', intensity: 9.5, position: [-8.8, 4.6, -3.1], scale: [2.5, 8.2], profile: 'box', feather: 0.18, falloff: 0.22 },
+    { form: 'rect', color: '#e8f3ff', intensity: 9.5, position: [-8.8, 4.6, 0], scale: [2.5, 8.2], profile: 'box', feather: 0.18, falloff: 0.22 },
+    { form: 'rect', color: '#e8f3ff', intensity: 9.5, position: [-8.8, 4.6, 3.1], scale: [2.5, 8.2], profile: 'box', feather: 0.18, falloff: 0.22 },
+    { form: 'rect', color: '#f2f8ff', intensity: 7.2, position: [-3.4, 9.2, -2.2], scale: [2.4, 3.0], profile: 'box', feather: 0.2, falloff: 0.22 },
+    { form: 'rect', color: '#f2f8ff', intensity: 7.2, position: [0, 9.4, -2.2], scale: [2.4, 3.0], profile: 'box', feather: 0.2, falloff: 0.22 },
+    { form: 'rect', color: '#f2f8ff', intensity: 7.2, position: [3.4, 9.2, -2.2], scale: [2.4, 3.0], profile: 'box', feather: 0.2, falloff: 0.22 },
+    { form: 'rect', color: '#f5faff', intensity: 8.0, position: [-3.4, 9.2, 2.2], scale: [2.4, 3.0], profile: 'box', feather: 0.2, falloff: 0.22 },
+    { form: 'rect', color: '#f5faff', intensity: 8.0, position: [0, 9.4, 2.2], scale: [2.4, 3.0], profile: 'box', feather: 0.2, falloff: 0.22 },
+    { form: 'rect', color: '#f5faff', intensity: 8.0, position: [3.4, 9.2, 2.2], scale: [2.4, 3.0], profile: 'box', feather: 0.2, falloff: 0.22 },
+    { form: 'rect', color: '#ffffff', intensity: 5.5, position: [0, 6.5, -8], scale: [9, 2], profile: 'strip', feather: 0.5, falloff: 0.4 },
   ],
 
-  // 日落暖阳：低角度橙金主柔光 + 金色地平带 + 冷蓝天空柔光箱 + 暖沙反弹
+  // 日落暖阳：深青蓝天空补（studio_09 冷暖对撞）+ 暖陶土反弹 → 冷暗旗 → 琥珀低日轮与地平光带 → 暖/冷后缘条光
   'golden-hour': [
-    { form: 'circle', color: '#ffb066', intensity: 4.6, position: [-7.5, 2.2, 3.5], scale: 6.5, profile: 'radial', feather: 0.65 },
-    { form: 'rect', color: '#ff9448', intensity: 2.8, position: [-4, 1.2, -7], scale: [14, 3.2], profile: 'strip', feather: 0.55 },
-    { form: 'rect', color: '#8fb2e6', intensity: 1.8, position: [3, 6.5, 1], scale: [12, 10], profile: 'box', feather: 0.65 },
-    { form: 'rect', color: '#ffd2a6', intensity: 1.6, position: [7, 2.2, 2], scale: [3, 8], profile: 'strip', feather: 0.5 },
-    { form: 'rect', color: '#c98a5b', intensity: 1.1, position: [0, -5, 0], scale: [16, 16], profile: 'box', feather: 0.7 },
+    { form: 'rect', color: '#5b95c9', intensity: 2.4, position: [5.5, 8, 2.5], scale: [14, 10], profile: 'box', feather: 0.85, falloff: 0.35 },
+    { form: 'rect', color: '#c47a48', intensity: 2.2, position: [0, -6, 1], scale: [16, 16], profile: 'box', feather: 0.8, falloff: 0.3 },
+    { form: 'rect', color: '#101b28', intensity: 1, opacity: 0.78, position: [6.4, 0.4, 6.6], scale: [3.0, 7], profile: 'flag', feather: 0.4 },
+    { form: 'rect', color: '#ff8c34', intensity: 7.0, position: [-2, 0.9, -8.8], scale: [18, 2.4], profile: 'strip', feather: 0.6, falloff: 0.3 },
+    { form: 'circle', color: '#ffa23d', intensity: 28, position: [-8.8, 2.3, 2.8], scale: 4.8, profile: 'radial', feather: 0.62, falloff: 0.42 },
+    { form: 'rect', color: '#ffbe6e', intensity: 15, position: [-6.5, 3.0, -6.5], scale: [1.5, 10], profile: 'strip', feather: 0.4, falloff: 0.5 },
+    { form: 'rect', color: '#7db8e8', intensity: 11, position: [8, 3.5, -3.5], scale: [1.8, 10], profile: 'strip', feather: 0.44, falloff: 0.5 },
   ],
 
-  // 赛博霓虹：品红 / 青色双侧羽化竖条对撞 + 深紫天穹 + 前侧弱轮廓
+  // 赛博霓虹：宽饱和外晕 → 隔色黑旗 → 白热灯芯双层管（不被黑旗压暗）→ 背缘灯管 → 极弱冷紫眼神光
   'neon-night': [
-    { form: 'rect', color: '#ff2ea6', intensity: 5.4, position: [-6.5, 2, 1.5], scale: [1.3, 10], profile: 'strip', feather: 0.4 },
-    { form: 'rect', color: '#ff5cc0', intensity: 2.8, position: [-6, 3.5, -4], scale: [1.0, 7], profile: 'strip', feather: 0.45 },
-    { form: 'rect', color: '#22e6ff', intensity: 5.2, position: [6.5, 2, 1], scale: [1.3, 10], profile: 'strip', feather: 0.4 },
-    { form: 'rect', color: '#5cf2ff', intensity: 2.6, position: [6, 3, -4.5], scale: [1.0, 7], profile: 'strip', feather: 0.45 },
-    { form: 'rect', color: '#8f7dff', intensity: 1.1, position: [0, 6.8, 2], scale: [9, 8], profile: 'box', feather: 0.7 },
-    { form: 'circle', color: '#b5b0ff', intensity: 0.55, position: [0, 2, 9], scale: 6, profile: 'radial', feather: 0.8 },
+    { form: 'rect', color: '#7a5cff', intensity: 1.8, position: [0, 8.5, 1], scale: [9, 5], profile: 'box', feather: 0.85, falloff: 0.45 },
+    { form: 'rect', color: '#ff1e9a', intensity: 7.5, position: [-7.2, 2.2, 2], scale: [3.6, 12], profile: 'strip', feather: 0.65, falloff: 0.3 },
+    { form: 'rect', color: '#12e2ff', intensity: 7.5, position: [7.2, 2.0, 2], scale: [3.6, 12], profile: 'strip', feather: 0.65, falloff: 0.3 },
+    { form: 'rect', color: '#050210', intensity: 1, opacity: 0.9, position: [-3.5, 0.8, 5.8], scale: [2.0, 9], profile: 'flag', feather: 0.32 },
+    { form: 'rect', color: '#050210', intensity: 1, opacity: 0.9, position: [3.5, 0.8, 5.8], scale: [2.0, 9], profile: 'flag', feather: 0.32 },
+    { form: 'rect', color: '#ff5cba', intensity: 22, position: [-7.0, 2.2, 2.1], scale: [1.2, 11.5], profile: 'strip', feather: 0.32, falloff: 0.4 },
+    { form: 'rect', color: '#ffd6ee', intensity: 18, position: [-7.0, 2.2, 2.15], scale: [0.42, 10], profile: 'strip', feather: 0.45, falloff: 0.4 },
+    { form: 'rect', color: '#5ceeff', intensity: 22, position: [7.0, 2.0, 2.1], scale: [1.2, 11.5], profile: 'strip', feather: 0.32, falloff: 0.4 },
+    { form: 'rect', color: '#dcffff', intensity: 18, position: [7.0, 2.0, 2.15], scale: [0.42, 10], profile: 'strip', feather: 0.45, falloff: 0.4 },
+    { form: 'rect', color: '#ff2ea6', intensity: 15, position: [-5.5, 3.2, -6], scale: [1.0, 10], profile: 'strip', feather: 0.38, falloff: 0.5 },
+    { form: 'rect', color: '#22e6ff', intensity: 14, position: [5.8, 3.0, -6], scale: [1.0, 10], profile: 'strip', feather: 0.38, falloff: 0.5 },
+    { form: 'circle', color: '#7d8cff', intensity: 0.32, position: [0, 2, 10], scale: 6, profile: 'radial', feather: 0.85, falloff: 0.4 },
   ],
 
-  // 工业 Loft：单侧 2×2 羽化钢窗冷光 + 天窗 + 暖色地面反弹 + 右侧负补光
+  // 工业 Loft（窗边日光载体）：暖木/水泥地反弹 + 冷蓝天光 → 右侧黑旗压暗 → 左侧 2×3 暖日光窗格（棂距清晰）→ 斜射暖光条与冷天窗补
   'concrete-loft': [
-    { form: 'rect', color: '#dce9f7', intensity: 3.8, position: [-7.5, 4.2, -1.8], scale: [3.2, 2.8], profile: 'box', feather: 0.35 },
-    { form: 'rect', color: '#dce9f7', intensity: 3.8, position: [-7.5, 4.2, 1.8], scale: [3.2, 2.8], profile: 'box', feather: 0.35 },
-    { form: 'rect', color: '#d2e1f2', intensity: 3.2, position: [-7.5, 1.2, -1.8], scale: [3.2, 2.8], profile: 'box', feather: 0.35 },
-    { form: 'rect', color: '#d2e1f2', intensity: 3.2, position: [-7.5, 1.2, 1.8], scale: [3.2, 2.8], profile: 'box', feather: 0.35 },
-    { form: 'rect', color: '#c8d8ea', intensity: 1.2, position: [-1, 6.8, 0], scale: [6, 10], profile: 'box', feather: 0.6 },
-    { form: 'rect', color: '#c99f7c', intensity: 1.2, position: [0, -5, 0], scale: [16, 16], profile: 'box', feather: 0.6 },
-    { form: 'rect', color: '#262a33', intensity: 1, opacity: 0.65, position: [7.5, 2, 2], scale: [4, 10], profile: 'box', feather: 0.5 },
+    { form: 'rect', color: '#c99a6c', intensity: 2.6, position: [0, -6, 0], scale: [16, 16], profile: 'box', feather: 0.72, falloff: 0.35 },
+    { form: 'rect', color: '#a9cdf0', intensity: 2.2, position: [4, 8.5, 3], scale: [11, 9], profile: 'box', feather: 0.85, falloff: 0.35 },
+    { form: 'rect', color: '#11151b', intensity: 1, opacity: 0.92, position: [8.0, 2, 1.5], scale: [6, 12], profile: 'flag', feather: 0.38 },
+    { form: 'rect', color: '#ffeac8', intensity: 13.5, position: [-8.2, 4.9, -2.6], scale: [2.25, 2.2], profile: 'box', feather: 0.16, falloff: 0.2 },
+    { form: 'rect', color: '#ffeac8', intensity: 13.5, position: [-8.2, 4.9, 0], scale: [2.25, 2.2], profile: 'box', feather: 0.16, falloff: 0.2 },
+    { form: 'rect', color: '#ffeac8', intensity: 13.5, position: [-8.2, 4.9, 2.6], scale: [2.25, 2.2], profile: 'box', feather: 0.16, falloff: 0.2 },
+    { form: 'rect', color: '#ffe4bc', intensity: 11.5, position: [-8.2, 2.1, -2.6], scale: [2.25, 2.2], profile: 'box', feather: 0.16, falloff: 0.2 },
+    { form: 'rect', color: '#ffe4bc', intensity: 11.5, position: [-8.2, 2.1, 0], scale: [2.25, 2.2], profile: 'box', feather: 0.16, falloff: 0.2 },
+    { form: 'rect', color: '#ffe4bc', intensity: 11.5, position: [-8.2, 2.1, 2.6], scale: [2.25, 2.2], profile: 'box', feather: 0.16, falloff: 0.2 },
+    { form: 'rect', color: '#ffd89a', intensity: 16, position: [-7.8, 3.2, 4.2], scale: [1.6, 10], profile: 'strip', feather: 0.42, falloff: 0.45 },
+    { form: 'rect', color: '#cde6ff', intensity: 8.5, position: [3.5, 6.2, -7.5], scale: [4, 5], profile: 'box', feather: 0.45, falloff: 0.4 },
   ],
 
-  // 陶土白棚：天顶大圆柔光 + 四面环绕包裹式柔光，均匀少硬影
+  // 陶土白棚（丝绸柔光式高调包裹）：无深黑旗——左右大柔光 + 底部白反光板 + 顶面大圆柔光 + 左前暖白主光 + 后顶柔光轮廓
   'clay-white': [
-    { form: 'circle', color: '#fffdf9', intensity: 2.2, position: [0, 7.5, 0], scale: 13, profile: 'radial', feather: 0.55 },
-    { form: 'rect', color: '#faf7f2', intensity: 1.5, position: [0, 2, 8], scale: [14, 9], profile: 'box', feather: 0.65 },
-    { form: 'rect', color: '#f8f5f0', intensity: 1.5, position: [0, 2, -8], scale: [14, 9], profile: 'box', feather: 0.65 },
-    { form: 'rect', color: '#faf7f2', intensity: 1.5, position: [-8, 2, 0], scale: [14, 9], profile: 'box', feather: 0.65 },
-    { form: 'rect', color: '#f6f3ee', intensity: 1.4, position: [8, 2, 0], scale: [14, 9], profile: 'box', feather: 0.65 },
-    { form: 'rect', color: '#ffffff', intensity: 1.8, position: [-4, 5.5, 4.5], scale: [5, 5], profile: 'box', feather: 0.55 },
+    { form: 'rect', color: '#eef4ff', intensity: 3.4, position: [8.2, 3.8, 4.2], scale: [9, 10], profile: 'box', feather: 0.82, falloff: 0.32 },
+    { form: 'rect', color: '#fff6ea', intensity: 4.2, position: [-8.0, 4.2, 4.8], scale: [9.5, 10], profile: 'box', feather: 0.82, falloff: 0.36 },
+    { form: 'rect', color: '#fbf8f2', intensity: 2.4, position: [0, -6.5, 3], scale: [14, 10], profile: 'box', feather: 0.85, falloff: 0.2 },
+    { form: 'circle', color: '#ffffff', intensity: 6.0, position: [0, 9.2, 1], scale: 14, profile: 'radial', feather: 0.7, falloff: 0.42 },
+    { form: 'rect', color: '#fff9f0', intensity: 5.6, position: [-5.5, 6.2, 7.0], scale: [7.5, 7.5], profile: 'box', feather: 0.72, falloff: 0.45 },
+    { form: 'rect', color: '#ffffff', intensity: 6.2, position: [0, 6.5, -7.5], scale: [11, 2.4], profile: 'strip', feather: 0.65, falloff: 0.4 },
   ],
 
-  // 沙漠暮色：暖粉天穹 + 低角度落日圆光 + 粉橘地平光带 + 冷紫补光
+  // 日落沙丘/暮色：灰粉玫瑰天光 + 赤陶沙地反弹 → 柔紫灰轻旗 → 左紫罗兰冷补 → 右低珊瑚日轮 → 后缘暖桃轮廓
   'sunset-dune': [
-    { form: 'circle', color: '#ffab8c', intensity: 3.8, position: [6.5, 2.2, -5], scale: 6, profile: 'radial', feather: 0.65 },
-    { form: 'rect', color: '#f6bcc6', intensity: 2.0, position: [0, 6.8, 0], scale: [14, 14], profile: 'box', feather: 0.65 },
-    { form: 'rect', color: '#f0a58e', intensity: 2.0, position: [0, 1.0, -8.5], scale: [16, 3.6], profile: 'strip', feather: 0.55 },
-    { form: 'rect', color: '#a5a0d4', intensity: 1.3, position: [-7.5, 2.5, 3], scale: [5, 8], profile: 'box', feather: 0.6 },
-    { form: 'rect', color: '#ffe0cc', intensity: 1.0, position: [5, 2.5, 7], scale: [5, 7], profile: 'box', feather: 0.65 },
+    { form: 'rect', color: '#f2c6cf', intensity: 2.8, position: [0, 8, -1], scale: [15, 12], profile: 'box', feather: 0.86, falloff: 0.38 },
+    { form: 'rect', color: '#c98e68', intensity: 2.8, position: [0, -6, 0], scale: [16, 16], profile: 'box', feather: 0.8, falloff: 0.3 },
+    { form: 'rect', color: '#5e4450', intensity: 1, opacity: 0.42, position: [-5.8, 0.6, 6.8], scale: [3, 8], profile: 'flag', feather: 0.58 },
+    { form: 'rect', color: '#b8bce8', intensity: 2.8, position: [-8, 3.2, 4.5], scale: [6, 10], profile: 'box', feather: 0.7, falloff: 0.4 },
+    { form: 'circle', color: '#ff9e86', intensity: 18, position: [7.8, 2.5, -3.8], scale: 6.8, profile: 'radial', feather: 0.68, falloff: 0.4 },
+    { form: 'rect', color: '#ffd2bd', intensity: 10, position: [-6.2, 3.0, -6.2], scale: [1.8, 10], profile: 'strip', feather: 0.42, falloff: 0.5 },
   ],
 };
 
-/** 无缝影棚天穹底色：替代纯黑虚空，保证各方向反射连续、无硬地平线 */
+/** 无缝影棚天穹底色：压暗地面/侧向底光以承接高光对比，配背墙柔光池形成商业摄影背景纵深 */
 export const HDRI_CYC: Record<HdriPresetId, StudioCycSpec> = {
-  'studio-soft': { zenith: '#f4f2ed', horizon: '#b6b9c0', nadir: '#8d9098', intensity: 1.15 },
-  'studio-dark': { zenith: '#2a3142', horizon: '#1d222e', nadir: '#141720', intensity: 1.0 },
-  'gallery-daylight': { zenith: '#f4f8ff', horizon: '#dfe4ea', nadir: '#c5c3be', intensity: 1.15 },
-  'golden-hour': { zenith: '#6f93c9', horizon: '#f0a86e', nadir: '#9c6845', intensity: 1.05 },
-  'neon-night': { zenith: '#23153d', horizon: '#2b1748', nadir: '#160d29', intensity: 1.0 },
-  'concrete-loft': { zenith: '#aebdce', horizon: '#8b939e', nadir: '#7d6d5f', intensity: 1.0 },
-  'clay-white': { zenith: '#ffffff', horizon: '#ece8e0', nadir: '#d6d0c4', intensity: 1.1 },
-  'sunset-dune': { zenith: '#e8aebd', horizon: '#eba88f', nadir: '#c49b75', intensity: 1.05 },
+  'studio-soft': {
+    zenith: '#e6ebf2', horizon: '#b2b6be', nadir: '#6e6a64', intensity: 0.66,
+    glowColor: '#fff1dc', glowStrength: 0.5, glowDir: [-0.3, 0.2, -1], glowSharpness: 6, azimuth: 0.14,
+  },
+  'studio-dark': {
+    zenith: '#0e1320', horizon: '#090c14', nadir: '#040509', intensity: 0.45,
+    glowColor: '#3a547e', glowStrength: 0.28, glowDir: [-0.35, 0.14, -1], glowSharpness: 5, azimuth: 0.14,
+  },
+  'gallery-daylight': {
+    zenith: '#d6e3f2', horizon: '#e4e5e1', nadir: '#b39b7a', intensity: 0.78,
+    glowColor: '#fff5e6', glowStrength: 0.45, glowDir: [-0.35, 0.3, -1], glowSharpness: 4, azimuth: 0.12,
+  },
+  'golden-hour': {
+    zenith: '#3f74a8', horizon: '#f29a52', nadir: '#6b3f28', intensity: 0.76,
+    glowColor: '#ff9440', glowStrength: 0.88, glowDir: [-0.65, 0.1, -0.75], glowSharpness: 5, azimuth: 0.16,
+  },
+  'neon-night': {
+    zenith: '#130a29', horizon: '#1b0d33', nadir: '#080412', intensity: 0.6,
+    glowColor: '#6228f5', glowStrength: 0.6, glowDir: [0, 0.15, -1], glowSharpness: 4.5, azimuth: 0.1,
+  },
+  'concrete-loft': {
+    zenith: '#8fa6bd', horizon: '#77808b', nadir: '#8a6a4e', intensity: 0.62,
+    glowColor: '#ffe2b5', glowStrength: 0.55, glowDir: [-0.72, 0.24, -0.65], glowSharpness: 5, azimuth: 0.16,
+  },
+  'clay-white': {
+    zenith: '#ffffff', horizon: '#f3efe8', nadir: '#d8d1c5', intensity: 0.82,
+    glowColor: '#fff9ef', glowStrength: 0.42, glowDir: [-0.2, 0.25, -1], glowSharpness: 4, azimuth: 0.1,
+  },
+  'sunset-dune': {
+    zenith: '#e6b6c6', horizon: '#eda892', nadir: '#b0805e', intensity: 0.74,
+    glowColor: '#ffc4ab', glowStrength: 0.68, glowDir: [0.5, 0.12, -0.85], glowSharpness: 5, azimuth: -0.14,
+  },
 };
 
+/** 直接补光：主补光比按场景分级（白棚约 2:1、画廊约 3.5:1、柔光棚约 4:1、工业窗光约 6:1），轮廓光与色温对撞分离剪影 */
 export const HDRI_DIRECT: Record<HdriPresetId, StudioDirectSpec> = {
   'studio-soft': {
-    key: { color: '#fff6ec', intensity: 0.85, position: [-32, 58, 46] },
-    fill: { color: '#eef3ff', intensity: 0.32, position: [44, 24, 38] },
-    rimA: { color: '#ffffff', intensity: 0.7, position: [-36, 36, -44] },
-    rimB: { color: '#f6f9ff', intensity: 0.6, position: [38, 34, -42] },
+    key: { color: '#fff2e0', intensity: 1.2, position: [-40, 58, 44] },
+    fill: { color: '#e0ebff', intensity: 0.3, position: [46, 22, 36] },
+    rimA: { color: '#ffffff', intensity: 1.05, position: [-38, 36, -48] },
+    rimB: { color: '#e6f0ff', intensity: 0.85, position: [40, 34, -46] },
     castKeyShadow: true,
   },
   'studio-dark': {
-    key: { color: '#e6ecff', intensity: 0.28, position: [-28, 50, 40] },
-    fill: { color: '#c8d4ff', intensity: 0.12, position: [40, 22, 36] },
-    rimA: { color: '#ffffff', intensity: 1.15, position: [-38, 34, -44] },
-    rimB: { color: '#dbe6ff', intensity: 1.0, position: [38, 32, -42] },
+    key: { color: '#ffe8cc', intensity: 0.32, position: [-58, 34, 26] },
+    fill: { color: '#aebfde', intensity: 0.04, position: [40, 22, 36] },
+    rimA: { color: '#ffffff', intensity: 1.8, position: [-38, 34, -44] },
+    rimB: { color: '#cfe0ff', intensity: 1.4, position: [38, 32, -42] },
     castKeyShadow: true,
   },
   'gallery-daylight': {
-    key: { color: '#f2f7ff', intensity: 0.75, position: [-36, 64, 30] },
-    fill: { color: '#fff8ee', intensity: 0.35, position: [42, 30, 40] },
-    rimA: { color: '#ffffff', intensity: 0.5, position: [-30, 38, -46] },
-    rimB: { color: '#eef5ff', intensity: 0.45, position: [34, 38, -44] },
+    key: { color: '#fff4e4', intensity: 1.1, position: [-52, 62, 20] },
+    fill: { color: '#e3efff', intensity: 0.3, position: [48, 26, 38] },
+    rimA: { color: '#ffffff', intensity: 0.78, position: [-30, 38, -46] },
+    rimB: { color: '#e6f1ff', intensity: 0.62, position: [34, 38, -44] },
     castKeyShadow: true,
   },
   'golden-hour': {
-    key: { color: '#ffb26b', intensity: 1.05, position: [-52, 26, 26] },
-    fill: { color: '#86a8e0', intensity: 0.35, position: [44, 34, 36] },
-    rimA: { color: '#ffcf8e', intensity: 0.9, position: [-40, 26, -40] },
-    rimB: { color: '#ffc18a', intensity: 0.55, position: [42, 22, -38] },
+    key: { color: '#ffa858', intensity: 1.55, position: [-62, 20, 28] },
+    fill: { color: '#5b95c9', intensity: 0.26, position: [48, 34, 36] },
+    rimA: { color: '#ffc46e', intensity: 1.3, position: [-42, 26, -42] },
+    rimB: { color: '#7db8e8', intensity: 0.85, position: [44, 28, -38] },
     castKeyShadow: true,
   },
   'neon-night': {
-    key: { color: '#ff4fb8', intensity: 0.7, position: [-42, 28, 32] },
-    fill: { color: '#2ae8ff', intensity: 0.65, position: [42, 26, 30] },
-    rimA: { color: '#ff2ea6', intensity: 1.0, position: [-34, 30, -42] },
-    rimB: { color: '#22e6ff', intensity: 1.0, position: [36, 30, -42] },
+    key: { color: '#ff2ea6', intensity: 0.85, position: [-42, 26, 28] },
+    fill: { color: '#1ee6ff', intensity: 0.8, position: [42, 24, 28] },
+    rimA: { color: '#ff1e9a', intensity: 1.5, position: [-36, 28, -44] },
+    rimB: { color: '#12e2ff', intensity: 1.5, position: [36, 28, -44] },
     castKeyShadow: false,
   },
   'concrete-loft': {
-    key: { color: '#d8e8fa', intensity: 0.95, position: [-56, 38, 10] },
-    fill: { color: '#d8c2a8', intensity: 0.28, position: [40, 22, 34] },
-    rimA: { color: '#e6f1ff', intensity: 0.6, position: [-36, 34, -40] },
-    rimB: { color: '#ffd9b5', intensity: 0.3, position: [40, 26, -36] },
+    key: { color: '#ffe4b8', intensity: 1.55, position: [-64, 38, 24] },
+    fill: { color: '#9ec8f0', intensity: 0.24, position: [44, 24, 34] },
+    rimA: { color: '#d4e9ff', intensity: 0.85, position: [-38, 36, -42] },
+    rimB: { color: '#ffcf96', intensity: 0.35, position: [42, 24, -38] },
     castKeyShadow: true,
   },
   'clay-white': {
-    key: { color: '#fffdf8', intensity: 0.5, position: [-24, 64, 38] },
-    fill: { color: '#fbf8f2', intensity: 0.35, position: [38, 40, 34] },
-    rimA: { color: '#ffffff', intensity: 0.35, position: [-30, 40, -40] },
-    rimB: { color: '#ffffff', intensity: 0.3, position: [32, 40, -38] },
+    key: { color: '#fffaf2', intensity: 0.85, position: [-24, 70, 48] },
+    fill: { color: '#f2f6ff', intensity: 0.42, position: [42, 30, 38] },
+    rimA: { color: '#ffffff', intensity: 0.5, position: [-32, 42, -44] },
+    rimB: { color: '#ffffff', intensity: 0.4, position: [34, 38, -40] },
     castKeyShadow: false,
   },
   'sunset-dune': {
-    key: { color: '#ffb49a', intensity: 0.75, position: [40, 26, -28] },
-    fill: { color: '#d7d2ff', intensity: 0.35, position: [-40, 32, 36] },
-    rimA: { color: '#ffd3c2', intensity: 0.75, position: [36, 30, -40] },
-    rimB: { color: '#ffe4ea', intensity: 0.45, position: [-36, 34, -36] },
+    key: { color: '#ffb196', intensity: 1.12, position: [50, 28, 18] },
+    fill: { color: '#c2c4f2', intensity: 0.34, position: [-44, 30, 36] },
+    rimA: { color: '#ffa68e', intensity: 1.35, position: [38, 26, -44] },
+    rimB: { color: '#ffd6c4', intensity: 0.85, position: [-36, 32, -40] },
     castKeyShadow: true,
   },
 };

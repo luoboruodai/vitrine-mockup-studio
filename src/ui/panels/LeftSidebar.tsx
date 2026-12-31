@@ -82,16 +82,18 @@ export function LeftSidebar(): React.JSX.Element {
       aria-label="样机库与素材"
       onKeyDown={handleKeyDown}
     >
-      <div className="af-panel-tabs-bar">
-        <Segmented
-          size="sm"
-          role="tablist"
-          ariaLabel="左侧栏面板"
-          className="af-panel-tabs"
-          value={tab}
-          options={TAB_OPTIONS}
-          onChange={(next) => setUI({ sidebarTab: next })}
-        />
+      <div className="af-sidebar-head">
+        <div className="af-panel-tabs-bar">
+          <Segmented
+            size="sm"
+            role="tablist"
+            ariaLabel="左侧栏面板"
+            className="af-panel-tabs"
+            value={tab}
+            options={TAB_OPTIONS}
+            onChange={(next) => setUI({ sidebarTab: next })}
+          />
+        </div>
       </div>
 
       <div

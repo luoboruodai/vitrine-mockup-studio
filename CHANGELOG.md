@@ -11,6 +11,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Apple Developer ID 正式签名与公证（notarization）、Windows 代码签名与自动更新（详见 README「路线图」）。
 
+## [1.4.0] - 2026-12-31
+
+### Added
+
+- **新增 2 款样机（总数 45 → 47）**：复古 CRT 一体机 `device-retro-computer`（四色机身可选、4:3 弧面屏幕、软驱插槽与滚花旋钮）与棉纸双折文件夹 `print-paper-folder`（棉纸纤维材质、风琴插袋与对折标签舌片、封面贴图与开合角调节），均接入样机注册表。
+- 新增 4 套商业摄影场景预设。
+
+### Changed
+
+- 环境预设缩略图改为纯 CSS 光影绘制。
+- 顶栏布局重构：左上为品牌与项目名，上中为画质与画幅控制。
+- 移除预设分组「官方」等冗余字眼。
+- 重做 `PosterHand` 写实手部：采用 SDF 融合掌弓、三节指与共形指甲。
+- T 恤与吊牌细节对齐帽子样机水准。
+
+### Fixed
+
+- **WebGL 上下文丢失恢复**：新增 WebGL 上下文丢失 / 恢复处理与提示条，修复长时间使用后整屏黑闪、环境切换失灵与切样机无响应。
+- **接触阴影残影**：修复接触阴影离屏渲染未清屏导致的地面白环与椭圆盘残影；改为置脏重烘，并完整还原 GL 写掩码。
+- **导出异常与画布重建保护**：导出路径传播渲染异常与视频 seek 异常；导出中检测到画布重建立即中止，避免黑帧与重复帧（预览路径保留容错）。
+- **`PosterHand` 绘制报错**：修复手部网格顶点与法线数量不一致及退化面导致的 `glDrawElements` 报错。
+- **卫衣几何细节**：修复肩部破口、袖口翻面与下摆多余压线环。
+
+## [1.3.0] - 2026-12-31
+
+### Added
+
+- **新增 4 款样机（总数 41 → 45）**：方形厚底香水瓶 `pack-perfume-bottle`、精品纸质购物袋 `pack-shopping-bag`、立式杂志封面陈列 `print-magazine-cover`、桌面三角立牌 `print-table-tent`。
+- 新增 6 套场景预设。
+- 新增程序化织物微表面库 `src/three/materials/textiles.ts`（毛圈 / 精梳棉 / 斜纹 / 帆布 / 棉纸的法线 + 粗糙度 + 绒毛光泽），以及「织纹凹凸」「绒感光泽」参数。
+- 新增 `ModelErrorBoundary`，支持模型错误隔离、重试与导出阻断。
+- 补齐素材、图层、文字与预设的空状态。
+
+### Changed
+
+- 删除槽位比例像素注释、左栏底部说明、卡片规格副标题等冗余文案。
+- 开启「环境作背景」时禁用背景分组；深色背景下选中角标按明度自适应。
+
+### Fixed
+
+- 修复「环境作背景」与「环境模糊」无效的问题。
+- 修复字距读数单位重复（`-0.015emem`）。
+
 ## [1.2.0] - 2026-12-30
 
 ### Added
@@ -131,7 +174,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CLI 无头模式收尾健壮性**：修复任务单缺少 `resultFile` 时拿 `undefined` 调用 `save-file-silent` 报错的问题（改为打印 `[vitrine-cli]` 提示并跳过写结果文件），并加固打包版 CLI 在渲染完成 / 结果文件落盘后通过 `app.quit()` 自动退出（不再在 macOS 上因 `window-all-closed` 默认行为而挂起）。
 - **视频导出链路确定性缺陷修复（`src/export/video.ts`）**：非有限时长（`Infinity` / `NaN`）回退有限值以防 `totalFrames` 死循环；GIF 总帧数先夹在 `[1, 300]` 再反推步长，修复超长时长反而突破帧数上限的问题；修复透明 GIF 中亮色全透明像素被最近色算法误映射到不透明色（导致背景色块）的问题，对 alpha 二值化后的透明像素强制指向 `transparentIndex`；为编码器 `flush()` 与封装 `muxChain` 纳入 `AbortSignal` 与编码器错误唤醒保护，避免编码器报错但未 reject `flush` 时永久挂起；把 `addVideoTrack` / `output.start()` 纳入统一 `try/finally` 清理路径，并修复 alpha 编码入队失败与 `new VideoFrame` 抛错时的 `VideoFrame` 泄漏（真机编码验证状态见上方说明）。
 
-[Unreleased]: https://github.com/luoboruodai/vitrine-mockup-studio/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/luoboruodai/vitrine-mockup-studio/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/luoboruodai/vitrine-mockup-studio/compare/v1.2.0...v1.4.0
+[1.3.0]: https://github.com/luoboruodai/vitrine-mockup-studio/compare/v1.2.0...v1.4.0
 [1.2.0]: https://github.com/luoboruodai/vitrine-mockup-studio/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/luoboruodai/vitrine-mockup-studio/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/luoboruodai/vitrine-mockup-studio/compare/v1.0.0...v1.0.1

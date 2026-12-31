@@ -25,78 +25,6 @@ const ACCEPT_LABEL: Record<MediaSlotSpec['accept'], string> = {
   both: '图片 / 视频',
 };
 
-const COMMON_RATIOS: { aspect: number; ratio: string; pixels: string }[] = [
-  { aspect: 9 / 19.5, ratio: '9:19.5', pixels: '1170×2532' },
-  { aspect: 9 / 21, ratio: '9:21', pixels: '1080×2520' },
-  { aspect: 9 / 16, ratio: '9:16', pixels: '1080×1920' },
-  { aspect: 16 / 9, ratio: '16:9', pixels: '1920×1080' },
-  { aspect: 16 / 10, ratio: '16:10', pixels: '1920×1200' },
-  { aspect: 10 / 16, ratio: '10:16', pixels: '1200×1920' },
-  { aspect: 1, ratio: '1:1', pixels: '1200×1200' },
-  { aspect: 4 / 3, ratio: '4:3', pixels: '1600×1200' },
-  { aspect: 3 / 4, ratio: '3:4', pixels: '1200×1600' },
-  { aspect: 3 / 2, ratio: '3:2', pixels: '1800×1200' },
-  { aspect: 2 / 3, ratio: '2:3', pixels: '1200×1800' },
-  { aspect: 4 / 5, ratio: '4:5', pixels: '1080×1350' },
-  { aspect: 5 / 4, ratio: '5:4', pixels: '1500×1200' },
-  { aspect: 5 / 6, ratio: '5:6', pixels: '1000×1200' },
-  { aspect: 6 / 5, ratio: '6:5', pixels: '1200×1000' },
-  { aspect: 7 / 10, ratio: '7:10', pixels: '1400×2000' },
-  { aspect: 10 / 7, ratio: '10:7', pixels: '2000×1400' },
-  { aspect: 1 / 2, ratio: '1:2', pixels: '900×1800' },
-  { aspect: 2, ratio: '2:1', pixels: '1800×900' },
-  { aspect: 21 / 9, ratio: '21:9', pixels: '2520×1080' },
-];
-
-function gcd(a: number, b: number): number {
-  let x = Math.abs(a);
-  let y = Math.abs(b);
-  while (y) {
-    const t = y;
-    y = x % y;
-    x = t;
-  }
-  return x || 1;
-}
-
-function referencePixels(rw: number, rh: number): string {
-  const hi = Math.max(rw, rh);
-  const mult = Math.max(1, Math.round(1800 / hi));
-  const w = Math.max(200, Math.round((rw * mult) / 10) * 10);
-  const h = Math.max(200, Math.round((rh * mult) / 10) * 10);
-  return `${w}×${h}`;
-}
-
-/** 把 9/19.5、0.38 等宽高比转成易读整数/半整数比与参考像素（如 9:19.5 · 1170×2532） */
-export function describeSlotAspect(aspect: number): { ratio: string; pixels: string; text: string } {
-  if (!Number.isFinite(aspect) || aspect <= 0) {
-    return { ratio: '自由比例', pixels: '', text: '自由比例' };
-  }
-  for (const item of COMMON_RATIOS) {
-    if (Math.abs(item.aspect - aspect) / aspect < 0.008) {
-      return { ratio: item.ratio, pixels: item.pixels, text: `${item.ratio} · ${item.pixels}` };
-    }
-  }
-  // 2% 相对误差内取分母最小的整数比，避免 1:2.17 小数比或 117:253 大素数比
-  for (let den = 1; den <= 24; den++) {
-    const num = Math.round(aspect * den);
-    if (num < 1 || num > 32) continue;
-    if (Math.abs(num / den - aspect) / aspect < 0.02) {
-      const g = gcd(num, den);
-      const rw = num / g;
-      const rh = den / g;
-      const ratio = `${rw}:${rh}`;
-      const pixels = referencePixels(rw, rh);
-      return { ratio, pixels, text: `${ratio} · ${pixels}` };
-    }
-  }
-  const rw = aspect >= 1 ? Math.max(1, Math.round(aspect)) : 1;
-  const rh = aspect >= 1 ? 1 : Math.max(1, Math.round(1 / aspect));
-  const ratio = `${rw}:${rh}`;
-  const pixels = referencePixels(rw, rh);
-  return { ratio, pixels, text: `${ratio} · ${pixels}` };
-}
-
 export function MediaSlotCard({
   objectId,
   spec,
@@ -124,7 +52,6 @@ export function MediaSlotCard({
     () => assets.filter((a) => slotAccepts(spec.accept, a.kind)).reverse(),
     [assets, spec.accept],
   );
-  const aspectInfo = useMemo(() => describeSlotAspect(spec.aspect), [spec.aspect]);
   const isPasteTarget = activeSlot?.objectId === objectId && activeSlot?.slotId === spec.id;
 
   const markActiveSlot = () => {
@@ -265,37 +192,11 @@ export function MediaSlotCard({
         )}
       </div>
 
-      {/* 比例与参考像素（独立一行，避免挤压标题） */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'baseline',
-          justifyContent: 'space-between',
-          gap: 8,
-          fontSize: 'var(--af-text-2xs)',
-          color: 'var(--af-text-dim)',
-        }}
-      >
-        <span style={{ flexShrink: 0 }}>{ACCEPT_LABEL[spec.accept]}</span>
-        <span
-          title="槽位推荐画幅比例与参考像素尺寸"
-          style={{
-            fontFamily: 'var(--af-font-mono)',
-            fontVariantNumeric: 'tabular-nums',
-            whiteSpace: 'nowrap',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-          }}
-        >
-          {aspectInfo.text}
-        </span>
-      </div>
-
       {/* 预览缩略图（点击展开素材选择） */}
       <button
         ref={previewBtnRef}
         type="button"
-        title={filled ? '点击更换素材（同时设为粘贴目标）' : '点击选择素材（同时设为粘贴目标）'}
+        title={filled ? '更换素材（设为粘贴目标）' : '选择素材（设为粘贴目标）'}
         aria-expanded={pickerOpen}
         onFocus={markActiveSlot}
         onClick={() => {
@@ -375,7 +276,7 @@ export function MediaSlotCard({
             }}
           >
             <ImagePlus size={15} />
-            点击选择素材
+            选择素材
           </span>
         )}
       </button>
@@ -394,8 +295,8 @@ export function MediaSlotCard({
           }}
         >
           {compatible.length === 0 ? (
-            <div className="af-empty" style={{ padding: '8px 4px', fontSize: 'var(--af-text-xs)' }}>
-              素材库里还没有{ACCEPT_LABEL[spec.accept]}
+            <div className="af-empty af-empty--row" style={{ paddingLeft: 0, paddingRight: 0 }}>
+              暂无{ACCEPT_LABEL[spec.accept]}素材
             </div>
           ) : (
             <div className="af-grid-3" style={{ gap: 4 }}>

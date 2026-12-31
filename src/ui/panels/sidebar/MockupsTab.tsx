@@ -34,7 +34,7 @@ function formatSlotAspect(aspect: number): string {
   return aspect >= 1 ? `${Number(aspect.toFixed(2))}:1` : `1:${Number((1 / aspect).toFixed(2))}`;
 }
 
-/** 卡片副标题：槽位数量 + 主贴图位比例规格（陈设 0 贴图位也一目了然） */
+/** 悬停提示中的槽位数量 + 主贴图位比例规格（卡片正文只保留名称） */
 function slotSpecLabel(m: ModelDefinition): string {
   if (m.slots.length === 0) return '0 个贴图位 · 场景陈设';
   return `${m.slots.length} 个贴图位 · ${formatSlotAspect(m.slots[0].aspect)}`;
@@ -395,6 +395,55 @@ function ModelGlyph({
         </>
       );
       break;
+    case 'pack-perfume-bottle':
+      body = (
+        <>
+          <rect x="20" y="15" width="24" height="24" rx="2.6" {...common} />
+          <line x1="20.6" y1="34.5" x2="43.4" y2="34.5" stroke={stroke} strokeWidth="1.1" />
+          <rect x="26" y="10" width="12" height="5" rx="0.8" {...common} />
+          <rect x="27.5" y="4.5" width="9" height="5.5" rx="0.8" {...common} />
+          <path d="M36.5 5.8 L40 5.8 L40 8.2 L36.5 8.2" {...common} strokeWidth="1.1" />
+          <rect x="24" y="20" width="16" height="11" rx="0.9" fill={hi} fillOpacity={fillOp} stroke={hi} strokeWidth="1" />
+        </>
+      );
+      break;
+    case 'pack-shopping-bag':
+      body = (
+        <>
+          <path d="M21 16 C21 4 38 4 38 16" {...common} strokeWidth="1.3" />
+          <path d="M44 14 L53 17.5 L53 40 L44 40 Z" {...common} />
+          <line x1="48.5" y1="15.8" x2="48.5" y2="40" {...common} strokeWidth="1" />
+          <rect x="11" y="14" width="33" height="26" rx="0.6" {...common} fill="var(--af-surface)" />
+          <path d="M21 16 C21 4 38 4 38 16" {...common} strokeWidth="1.5" />
+          <circle cx="21" cy="18" r="1.25" {...common} strokeWidth="1" />
+          <circle cx="38" cy="18" r="1.25" {...common} strokeWidth="1" />
+          <rect x="16" y="23" width="23" height="12" fill={hi} fillOpacity={fillOp} stroke={hi} strokeWidth="1" />
+        </>
+      );
+      break;
+    case 'print-magazine-cover':
+      body = (
+        <>
+          <path d="M18 4 L49 4 L49 39 L18 39 Z" {...common} />
+          <line x1="46.5" y1="4" x2="46.5" y2="39" {...common} strokeWidth="0.9" />
+          <rect x="11" y="4.5" width="8" height="34.5" rx="0.8" {...common} fill="var(--af-surface)" />
+          <line x1="15" y1="4.5" x2="15" y2="39" {...common} strokeWidth="1" />
+          <path d="M18 4.5 L45.5 7.5 L44.5 39 L18 39 Z" {...common} fill="var(--af-surface)" />
+          <path d="M20 7 L41 10.5 L40 35 L20 37 Z" fill={hi} fillOpacity={fillOp} stroke={hi} strokeWidth="1" />
+        </>
+      );
+      break;
+    case 'print-table-tent':
+      body = (
+        <>
+          <path d="M25 7 L33 4 L53 36 L47 39 Z" {...common} fill="var(--af-surface)" />
+          <path d="M25 7 L33 4 L50 38 L12 38 Z" {...common} fill="var(--af-surface)" />
+          <path d="M24 12 L32.5 9.8 L42 32.5 L18.5 32.5 Z" fill={hi} fillOpacity={fillOp} stroke={hi} strokeWidth="1" />
+          <line x1="25" y1="7" x2="33" y2="4" stroke={hi} strokeWidth="1.5" strokeLinecap="round" />
+          <line x1="9" y1="39.5" x2="55" y2="39.5" {...common} strokeWidth="1.2" />
+        </>
+      );
+      break;
     case 'wear-hoodie-ghost':
       body = (
         <>
@@ -484,6 +533,34 @@ function ModelGlyph({
           <rect x="10" y="4" width="44" height="35" {...common} />
           <path d="M22 26 L22 16 A10 10 0 0 1 42 16 L42 26" fill={hi} fillOpacity={fillOp} stroke={hi} strokeWidth="1.2" />
           <path d="M16 39 L16 34 L48 34 L48 30 L22 30 L22 26" {...common} strokeWidth="1.2" />
+        </>
+      );
+      break;
+    case 'device-retro-computer':
+      body = (
+        <>
+          <path d="M18 34.5 L46 34.5 L44.5 38.5 L19.5 38.5 Z" {...common} />
+          <rect x="14" y="4.5" width="36" height="30" rx="3.8" {...common} fill="var(--af-surface)" />
+          <rect x="18.5" y="7.4" width="27" height="18.6" rx="2.2" {...common} strokeWidth="1.1" />
+          <rect x="22" y="9.1" width="20" height="15" rx="1.6" fill={hi} fillOpacity={fillOp} stroke={hi} strokeWidth="1" />
+          <line x1="20" y1="30.2" x2="36" y2="30.2" stroke={stroke} strokeWidth="1.5" strokeLinecap="round" />
+          <rect x="33.2" y="28.9" width="4.6" height="2.6" rx="0.5" fill={hi} />
+          <circle cx="43.4" cy="30.2" r="2.2" {...common} strokeWidth="1.1" />
+          <line x1="43.4" y1="30.2" x2="44.3" y2="28.8" stroke={hi} strokeWidth="1.1" strokeLinecap="round" />
+          <circle cx="17.6" cy="30.2" r="0.85" fill={hi} />
+        </>
+      );
+      break;
+    case 'print-paper-folder':
+      body = (
+        <>
+          <path d="M33 6 L53 8.5 L52 38.5 L33 36 Z" {...common} fill="var(--af-surface)" />
+          <path d="M52.6 13.5 L57.2 14.4 L56.9 20 L52.4 19.2 Z" fill={hi} fillOpacity={fillOp} stroke={hi} strokeWidth="1" strokeLinejoin="round" />
+          <path d="M35.2 24.5 L49.5 26 L49.3 35.2 L35.2 33.8 Z" fill={hi} fillOpacity={fillOp * 0.5} stroke={stroke} strokeWidth="0.95" strokeLinejoin="round" />
+          <path d="M40.6 25.1 C40.9 23.6 43.4 23.8 43.7 25.4" fill="var(--af-surface)" stroke={stroke} strokeWidth="0.85" />
+          <line x1="33" y1="6" x2="33" y2="36" stroke={hi} strokeWidth="1.4" />
+          <path d="M9 9.5 L33 5.5 L33 36.5 L11 39 Z" {...common} fill="var(--af-surface)" />
+          <path d="M13.4 12.8 L29.2 10.1 L29.2 32.4 L14.6 34.5 Z" fill={hi} fillOpacity={fillOp} stroke={hi} strokeWidth="1" strokeLinejoin="round" />
         </>
       );
       break;
@@ -638,7 +715,7 @@ export function MockupsTab(): React.JSX.Element {
                 <button
                   type="button"
                   aria-pressed={active}
-                  title={`${actionTip}；Alt/Shift + 点击或右上角 + 可添加到场景`}
+                  title={`${actionTip}；Alt/Shift + 点击或右上角 + 可添加到场景 · ${slotSpecLabel(m)} · ${CATEGORY_LABELS[m.category]}`}
                   onClick={(e) => handleCardClick(e, m)}
                   style={{
                     display: 'flex',
@@ -670,17 +747,6 @@ export function MockupsTab(): React.JSX.Element {
                   </div>
                   <div style={{ minWidth: 0, padding: '0 4px 4px' }}>
                     <div className="af-card__title">{m.nameZh}</div>
-                    <div
-                      className="af-card__meta"
-                      title={`${slotSpecLabel(m)} · ${CATEGORY_LABELS[m.category]}`}
-                      style={{
-                        color: 'var(--af-text-dim)',
-                        fontVariantNumeric: 'tabular-nums',
-                        marginTop: 4,
-                      }}
-                    >
-                      {slotSpecLabel(m)}
-                    </div>
                   </div>
                 </button>
                 <button
@@ -707,17 +773,6 @@ export function MockupsTab(): React.JSX.Element {
           })}
         </div>
       )}
-      <div
-        style={{
-          fontSize: 'var(--af-text-2xs)',
-          color: 'var(--af-text-dim)',
-          textAlign: 'center',
-          fontVariantNumeric: 'tabular-nums',
-          lineHeight: 1.4,
-        }}
-      >
-        共 {models.length} 款 · 点击切换当前样机，右上角 + 添加新样机
-      </div>
     </div>
   );
 }

@@ -1,7 +1,8 @@
 /**
- * S11 `ui-panels` — 顶部悬浮胶囊组
- * 左：侧栏开关 / 品牌字标 / 可编辑项目名
- * 右：画质 / 画幅（比例与尺寸选择浮层）/ 辅助线折叠菜单 / 工具与检查器开关 / 导出（进行中点击重开进度，⌘/Ctrl+E 见 hooks.ts）
+ * S11 `ui-panels` — 顶部悬浮胶囊组（左 / 中 / 右固定位置，kubai 033 §2 / 028）
+ * 左：侧栏开关 + Vitrine 字标 + 可编辑项目名（常显同一处，不随侧栏开合增删；macOS 避开红绿灯 92px）
+ * 中：画质切换 + 画幅选择（比例与尺寸浮层），居中独立成组
+ * 右：辅助线折叠菜单 / 帮助 / 隐藏界面 / 检查器开关 / 导出（进行中点击重开进度，⌘/Ctrl+E 见 hooks.ts）
  */
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
@@ -81,7 +82,7 @@ function AspectRatioGlyph({
   );
 }
 
-function ProjectNameField(): React.JSX.Element {
+export function ProjectNameField(): React.JSX.Element {
   const projectName = useSceneStore((s) => s.projectName);
   const setProjectName = useSceneStore((s) => s.setProjectName);
   const [editing, setEditing] = useState(false);
@@ -150,7 +151,7 @@ function ProjectNameField(): React.JSX.Element {
             setEditing(true);
           }}
         >
-          {projectName}
+          <span className="af-topbar-project__text">{projectName}</span>
         </button>
       )}
     </div>
@@ -736,7 +737,7 @@ export function TopBar(): React.JSX.Element {
       data-macos={isMacElectron ? 'true' : 'false'}
       data-platform={bridgePlatform}
     >
-      {/* 左：侧栏开关 + 字标 + 项目名 */}
+      {/* 左：开关 + 字标 + 项目名常显同一处，开合侧栏不挪位不换元素（kubai 028 / 036 §3） */}
       <div className="af-pill-group af-topbar-group af-topbar-group--left">
         <span className="af-topbar-toggle-slot af-topbar-toggle-slot--sidebar">
           <IconButton
@@ -756,8 +757,8 @@ export function TopBar(): React.JSX.Element {
         <ProjectNameField />
       </div>
 
-      {/* 右：画质 / 画幅 / 辅助线 / 工具与检查器开关 / 导出 */}
-      <div className="af-pill-group af-topbar-group af-topbar-group--right">
+      {/* 中：画质切换 + 画幅选择 */}
+      <div className="af-pill-group af-topbar-group af-topbar-group--center">
         <div className="af-topbar-quality">
           <Segmented
             size="sm"
@@ -769,6 +770,10 @@ export function TopBar(): React.JSX.Element {
         </div>
 
         <AspectRatioPicker />
+      </div>
+
+      {/* 右：辅助线 / 帮助 / HUD / 检查器开关 / 导出 */}
+      <div className="af-pill-group af-topbar-group af-topbar-group--right">
         <GuidesMenu />
 
         <div className="af-topbar-utility">

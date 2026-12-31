@@ -315,6 +315,41 @@ export function normalizePlanarUVs(geo: THREE.BufferGeometry, minX: number, maxX
   uv.needsUpdate = true;
 }
 
+/**
+ * 物理尺度盒式 UV 投影：按顶点法线主轴选择投影平面，UV = 局部坐标 / cmPerUnit。
+ * 使 1 个 UV 单位对应固定的物理尺寸（如 10cm），避免 Extrude 原始厘米坐标与 Cylinder 0..1 UV
+ * 共用材质时气孔/织纹尺度相差百倍。仅修改 UV，不改变顶点位置与法线（不影响取景）。
+ */
+export function applyBoxUVs(geo: THREE.BufferGeometry, cmPerUnit: number): THREE.BufferGeometry {
+  const pos = geo.getAttribute('position');
+  if (!pos) return geo;
+  if (!geo.getAttribute('normal')) geo.computeVertexNormals();
+  const nrm = geo.getAttribute('normal');
+  let uv = geo.getAttribute('uv') as THREE.BufferAttribute | undefined;
+  if (!uv || uv.count !== pos.count) {
+    uv = new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2);
+    geo.setAttribute('uv', uv);
+  }
+  const inv = 1 / (cmPerUnit || 1);
+  for (let i = 0; i < pos.count; i++) {
+    const px = pos.getX(i);
+    const py = pos.getY(i);
+    const pz = pos.getZ(i);
+    const nx = nrm ? Math.abs(nrm.getX(i)) : 0;
+    const ny = nrm ? Math.abs(nrm.getY(i)) : 1;
+    const nz = nrm ? Math.abs(nrm.getZ(i)) : 0;
+    if (nx >= ny && nx >= nz) {
+      uv.setXY(i, pz * inv, py * inv);
+    } else if (ny >= nx && ny >= nz) {
+      uv.setXY(i, px * inv, pz * inv);
+    } else {
+      uv.setXY(i, px * inv, py * inv);
+    }
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+
 /** 圆角矩形 Shape（中心在原点） */
 export function roundedRectShape(width: number, height: number, radius: number): THREE.Shape {
   const r = Math.min(radius, width / 2, height / 2);

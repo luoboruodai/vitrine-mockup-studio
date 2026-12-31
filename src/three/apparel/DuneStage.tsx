@@ -11,6 +11,7 @@ import type { ModelDefinition, ModelRenderProps } from '@/types/scene';
 import { clayMaterial, presetMaterial } from './materials';
 import { sandBumpTexture, scaleUVs } from './textures';
 import {
+  applyBoxUVs,
   buildParametricSurface,
   clamp,
   fbm2,
@@ -117,7 +118,7 @@ function DuneStageComponent({ params }: ModelRenderProps) {
 
   const podiumGeos = useDisposable(
     () => {
-      const list = PODIUMS.map((p) => buildDiscPodium(p.r, p.top));
+      const list = PODIUMS.map((p) => applyBoxUVs(buildDiscPodium(p.r, p.top), 10));
       return {
         list,
         dispose: () => {
@@ -131,6 +132,11 @@ function DuneStageComponent({ params }: ModelRenderProps) {
   const mats = useDisposable(
     () => {
       const sand = presetMaterial('clay', { color: sandColor, roughness: 0.95, metalness: 0 });
+      // 沙丘使用细砂颗粒 bump 与哑光漫射，关闭陶土法线/气孔避免圆台气孔出现在沙面上
+      sand.normalMap = null;
+      sand.roughnessMap = null;
+      sand.aoMap = null;
+      sand.diffuseRoughness = 0.75;
       sand.bumpMap = sandBumpTexture();
       sand.bumpScale = 0.035;
       const podium = clayMaterial(shadeHex(sandColor, 0.045), 0.66);

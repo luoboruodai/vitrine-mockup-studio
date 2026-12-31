@@ -3,8 +3,8 @@
  */
 
 import type React from 'react';
-import { Crosshair, RotateCcw } from 'lucide-react';
-import type { FloorMode, MockupCategory, Vec3 } from '@/types/scene';
+import { Check, Crosshair, RotateCcw } from 'lucide-react';
+import type { FloorMode, HdriPresetId, MockupCategory, Vec3 } from '@/types/scene';
 import { DEFAULT_CAMERA, useSceneStore } from '@/store/sceneStore';
 import { getModel } from '@/three/registry';
 import { ColorField, IconButton, Section, Segmented, Slider, Toggle } from '@/ui/kit';
@@ -20,6 +20,18 @@ const FLOOR_OPTIONS: { value: FloorMode; label: string }[] = [
   { value: 'reflective', label: '镜面' },
   { value: 'clay', label: '陶土' },
 ];
+
+/** 环境预设纯 CSS 光影缩略图映射（panels.css 中按 hdriPresets 主光方向/色温/明暗比绘制） */
+export const HDRI_THUMB_CLASS: Record<HdriPresetId, string> = {
+  'studio-soft': 'af-env-thumb--studio-soft',
+  'studio-dark': 'af-env-thumb--studio-dark',
+  'gallery-daylight': 'af-env-thumb--gallery-daylight',
+  'golden-hour': 'af-env-thumb--golden-hour',
+  'neon-night': 'af-env-thumb--neon-night',
+  'concrete-loft': 'af-env-thumb--concrete-loft',
+  'clay-white': 'af-env-thumb--clay-white',
+  'sunset-dune': 'af-env-thumb--sunset-dune',
+};
 
 interface ViewPreset {
   id: string;
@@ -142,45 +154,23 @@ export function SceneTab(): React.JSX.Element {
               <button
                 key={h.id}
                 type="button"
-                className={active ? 'af-card af-card--selected' : 'af-card'}
+                className={active ? 'af-card af-env-card af-card--selected' : 'af-card af-env-card'}
                 aria-pressed={active}
                 title={h.nameZh}
                 onClick={() => patchEnvironment({ preset: h.id })}
-                style={{
-                  display: 'flex',
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 6,
-                  minWidth: 0,
-                  padding: '4px 6px',
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                }}
               >
                 <span
-                  className="af-swatch"
-                  style={{
-                    width: 20,
-                    height: 20,
-                    borderRadius: 'var(--af-radius-xs)',
-                    background: h.swatch,
-                    flexShrink: 0,
-                    border: '1px solid var(--af-line-strong)',
-                  }}
-                />
-                <span
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    fontSize: 'var(--af-text-xs)',
-                    color: active ? 'var(--af-text)' : 'var(--af-text-dim)',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
+                  className={`af-env-thumb ${HDRI_THUMB_CLASS[h.id] ?? ''}`}
+                  data-hdri-thumb={h.id}
+                  aria-hidden="true"
                 >
-                  {h.nameZh}
+                  {active && (
+                    <span className="af-env-thumb__check">
+                      <Check size={9} strokeWidth={3} />
+                    </span>
+                  )}
                 </span>
+                <span className="af-env-card__label">{h.nameZh}</span>
               </button>
             );
           })}
@@ -224,8 +214,20 @@ export function SceneTab(): React.JSX.Element {
         </div>
       </Section>
 
-      {/* 背景 */}
-      <SceneBackdropSection />
+      {/* 背景：环境作背景开启时禁用交互并视觉弱化，关闭后恢复 */}
+      <div
+        className={env.showAsBackground ? 'af-backdrop-group af-backdrop-group--disabled' : 'af-backdrop-group'}
+        data-disabled={env.showAsBackground ? 'true' : 'false'}
+        aria-disabled={env.showAsBackground || undefined}
+        title={env.showAsBackground ? '已开启「环境作背景」，关闭后可编辑背景' : undefined}
+      >
+        <div className="af-backdrop-group__controls" inert={env.showAsBackground}>
+          <SceneBackdropSection />
+        </div>
+        {env.showAsBackground && (
+          <div className="af-backdrop-group__note">已由环境接管</div>
+        )}
+      </div>
 
       {/* 机位与焦段：快捷视角保持距离与手动选择，主动聚焦走 frameForModel */}
       <Section title="机位与焦段" defaultOpen>

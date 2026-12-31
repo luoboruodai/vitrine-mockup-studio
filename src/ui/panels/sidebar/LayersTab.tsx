@@ -11,7 +11,6 @@ import {
   Copy,
   Eye,
   EyeOff,
-  Layers,
   Lock,
   LockOpen,
   Plus,
@@ -21,13 +20,13 @@ import {
 import { clsx } from 'clsx';
 import type { ArrangeLayout } from '@/store/sceneStore';
 import { isSetModelId, useSceneStore } from '@/store/sceneStore';
-import { IconButton, Section } from '@/ui/kit';
+import { Button, IconButton, Section } from '@/ui/kit';
 import { renameObject, reorderTextLayer, setTextLayerFlags } from '../storeActions';
 
 const LAYOUT_OPTIONS: { value: ArrangeLayout; label: string; tip: string }[] = [
-  { value: 'row', label: '并排', tip: '一键并排排列所有主样机' },
-  { value: 'cascade', label: '错落', tip: '一键前后错落排列所有主样机' },
-  { value: 'fan', label: '扇形', tip: '一键扇形展开并偏转所有主样机' },
+  { value: 'row', label: '并排', tip: '并排排列全部主样机' },
+  { value: 'cascade', label: '错落', tip: '前后错落排列全部主样机' },
+  { value: 'fan', label: '扇形', tip: '扇形展开排列全部主样机' },
 ];
 
 const nameStyle: React.CSSProperties = {
@@ -127,7 +126,7 @@ function LayerRow({
       ) : (
         <span
           style={{ ...nameStyle, color: selected ? 'var(--af-text)' : undefined }}
-          title={`${nameHint ? `${nameHint} · ` : ''}双击重命名`}
+          title={nameHint ? `${nameHint} · 双击重命名` : '双击重命名'}
           onDoubleClick={(e) => {
             e.stopPropagation();
             setDraft(name);
@@ -159,7 +158,8 @@ interface ObjectRowsProps {
   items: { id: string; name: string; visible: boolean; locked: boolean; modelId: string }[];
   selectedObjectId: string | null;
   emptyText: string;
-  rowHint?: string;
+  emptyActionLabel?: string;
+  onEmptyAction?: () => void;
   listLabel: string;
 }
 
@@ -167,7 +167,8 @@ function ObjectLayerList({
   items,
   selectedObjectId,
   emptyText,
-  rowHint,
+  emptyActionLabel,
+  onEmptyAction,
   listLabel,
 }: ObjectRowsProps): React.JSX.Element {
   const selectObject = useSceneStore((s) => s.selectObject);
@@ -178,8 +179,14 @@ function ObjectLayerList({
 
   if (items.length === 0) {
     return (
-      <div className="af-empty" style={{ fontSize: 'var(--af-text-xs)', lineHeight: 1.5 }}>
-        {emptyText}
+      <div className="af-empty af-empty--row" role="status">
+        <Box size={13} aria-hidden="true" className="af-empty__icon" />
+        <span className="af-empty__text">{emptyText}</span>
+        {emptyActionLabel && onEmptyAction && (
+          <Button size="sm" variant="ghost" className="af-empty__action" onClick={onEmptyAction}>
+            {emptyActionLabel}
+          </Button>
+        )}
       </div>
     );
   }
@@ -193,7 +200,6 @@ function ObjectLayerList({
           dimmed={!o.visible}
           icon={<Box size={13} />}
           name={o.name}
-          nameHint={rowHint}
           onSelect={() => selectObject(o.id)}
           onRename={(name) => renameObject(o.id, name)}
           visibilityAction={
@@ -217,7 +223,7 @@ function ObjectLayerList({
               <IconButton title="复制对象" onClick={() => duplicateObject(o.id)}>
                 <Copy size={13} />
               </IconButton>
-              <IconButton title="删除对象（可 ⌘Z 撤销）" onClick={() => removeObject(o.id)}>
+              <IconButton title="删除对象" shortcut="⌘Z" onClick={() => removeObject(o.id)}>
                 <Trash size={13} />
               </IconButton>
             </>
@@ -237,6 +243,7 @@ export function LayersTab(): React.JSX.Element {
   const arrangeObjects = useSceneStore((s) => s.arrangeObjects);
   const addTextLayer = useSceneStore((s) => s.addTextLayer);
   const removeTextLayer = useSceneStore((s) => s.removeTextLayer);
+  const setUI = useSceneStore((s) => s.setUI);
 
   // 主样机（可贴图产品）与场景陈设（set-* 0 槽位装置）分开呈现
   const productObjects = objects.filter((o) => !isSetModelId(o.modelId));
@@ -260,11 +267,11 @@ export function LayersTab(): React.JSX.Element {
         right={
           <div
             role="group"
-            aria-label="多样机一键排版"
+            aria-label="主样机排列"
             title={
               canArrange
-                ? '对全部主样机生效（不影响场景陈设）'
-                : '至少 2 个主样机才能排版（可在「样机」页点卡片右上角 + 添加）'
+                ? '排列全部主样机（不影响陈设）'
+                : '至少 2 个主样机可排版'
             }
             style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
           >
@@ -274,7 +281,7 @@ export function LayersTab(): React.JSX.Element {
                 type="button"
                 className="af-pill"
                 disabled={!canArrange}
-                title={canArrange ? opt.tip : '至少 2 个主样机才能排版'}
+                title={canArrange ? opt.tip : '至少 2 个主样机可排版'}
                 onClick={() => arrangeObjects(opt.value)}
                 style={{
                   height: 24,
@@ -294,8 +301,11 @@ export function LayersTab(): React.JSX.Element {
           items={productObjects}
           selectedObjectId={selectedObjectId}
           listLabel="主样机列表"
-          emptyText="还没有主样机。去「样机」页点击卡片即可放入当前样机，或点卡片右上角 + 添加多个主样机。"
-          rowHint="主样机：样机页点击卡片将替换它的型号"
+          emptyText="暂无主样机"
+          emptyActionLabel="添加样机"
+          onEmptyAction={() =>
+            setUI({ sidebarOpen: true, sidebarTab: 'mockups', mockupCategory: 'all' })
+          }
         />
       </Section>
 
@@ -304,8 +314,11 @@ export function LayersTab(): React.JSX.Element {
           items={setObjects}
           selectedObjectId={selectedObjectId}
           listLabel="场景陈设列表"
-          emptyText="展台、拱门等场景陈设单独列在这里，点击装置卡只会替换陈设，不会顶掉主样机。"
-          rowHint="场景陈设：不会被主样机切换覆盖"
+          emptyText="暂无陈设"
+          emptyActionLabel="添加陈设"
+          onEmptyAction={() =>
+            setUI({ sidebarOpen: true, sidebarTab: 'mockups', mockupCategory: 'set' })
+          }
         />
       </Section>
 
@@ -324,8 +337,12 @@ export function LayersTab(): React.JSX.Element {
         }
       >
         {textLayers.length === 0 ? (
-          <div className="af-empty" style={{ fontSize: 'var(--af-text-xs)' }}>
-            还没有文字图层，点右上角 + 新建
+          <div className="af-empty af-empty--row" role="status">
+            <Type size={13} aria-hidden="true" className="af-empty__icon" />
+            <span className="af-empty__text">暂无文字图层</span>
+            <Button size="sm" variant="ghost" className="af-empty__action" onClick={() => addTextLayer()}>
+              新建文字
+            </Button>
           </div>
         ) : (
           <div
@@ -342,7 +359,7 @@ export function LayersTab(): React.JSX.Element {
                   dimmed={!t.visible}
                   icon={<Type size={13} />}
                   name={t.name}
-                  nameHint="文字图层 · Alt+↑/↓ 调整叠放次序"
+                  nameHint="Alt+↑/↓ 调整顺序"
                   onSelect={() => selectText(t.id)}
                   onRename={(name) => setTextLayerFlags(t.id, { name })}
                   onReorder={(dir) => reorderTextLayer(t.id, dir)}
@@ -378,7 +395,8 @@ export function LayersTab(): React.JSX.Element {
                         <Copy size={13} />
                       </IconButton>
                       <IconButton
-                        title="删除文字（可 ⌘Z 撤销）"
+                        title="删除文字"
+                        shortcut="⌘Z"
                         onClick={() => removeTextLayer(t.id)}
                       >
                         <Trash size={13} />
@@ -391,22 +409,6 @@ export function LayersTab(): React.JSX.Element {
           </div>
         )}
       </Section>
-
-      {productObjects.length >= 2 && (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 4,
-            fontSize: 'var(--af-text-2xs)',
-            color: 'var(--af-text-dim)',
-          }}
-        >
-          <Layers size={11} aria-hidden />
-          <span>顶部「并排 / 错落 / 扇形」可一键整理多个主样机</span>
-        </div>
-      )}
     </div>
   );
 }

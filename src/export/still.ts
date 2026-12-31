@@ -1,6 +1,7 @@
 import type { ExportSettings, ImageFormat, MediaAsset } from '@/types/scene';
 import { useSceneStore } from '@/store/sceneStore';
 import { getActiveCanvas, renderFrameAt } from '@/three/stage';
+import { getModelErrorSummary, hasModelErrorBlockingExport } from '@/three/ModelErrorBoundary';
 import {
   collectVisibleAssetIds,
   getMediaTextureSnapshot,
@@ -150,6 +151,14 @@ function canvasToBlob(
   });
 }
 
+/** 模型存在阻断导出的未恢复错误时立即抛可读错误（走 exportStill 既有 finally 复位 exporting 与姿态） */
+function throwIfModelErrorBlocksExport(): void {
+  if (!hasModelErrorBlockingExport()) return;
+  throw new Error(
+    `${getModelErrorSummary()}，已中止导出以避免产出缺件画面，请先重试恢复模型`,
+  );
+}
+
 /**
  * 导出单帧静帧图（PNG / JPEG / WebP）。
  *
@@ -162,17 +171,19 @@ export async function exportStill(settings: ExportSettings): Promise<ExportResul
   store.setExporting(true, 0);
 
   try {
-    const sourceCanvas = getActiveCanvas();
-    if (!sourceCanvas) {
+    // 记录导出开始时的初始画布身份，抓帧后与当前活动画布比对
+    const initialSourceCanvas = getActiveCanvas();
+    if (!initialSourceCanvas) {
       throw new Error('画布尚未就绪，请等待 3D 场景加载完成后再导出');
     }
 
     // 抓帧前先等媒体贴图就绪；若视频素材或全部素材失败则在此中止，finally 会复位 exporting
     await ensureExportMediaReady();
+    throwIfModelErrorBlocksExport();
 
     const format: ImageFormat = settings.imageFormat ?? 'png';
     const mime = IMAGE_MIME[format];
-    const viewport = getViewportSize(sourceCanvas);
+    const viewport = getViewportSize(initialSourceCanvas);
     const { width, height } = computeExportSize(
       settings.longEdge,
       store.aspect,
@@ -182,10 +193,21 @@ export async function exportStill(settings: ExportSettings): Promise<ExportResul
 
     // 精确重绘当前播放头，避免 WebGL preserveDrawingBuffer=false 时抓到空白帧。
     // renderFrameAt 返回后必须立刻读画布，不能再等一个 rAF（合成器可能已经清空 drawing buffer）。
-    if (sourceCanvas.width === 0 || sourceCanvas.height === 0) {
+    if (initialSourceCanvas.width === 0 || initialSourceCanvas.height === 0) {
       await nextAnimationFrame();
     }
     await renderFrameAt(store.playhead);
+    // 渲染后、离屏绘制前复查模型阻断状态：若渲染期间模型抛错降级，立即中止且不读缓存画布
+    throwIfModelErrorBlocksExport();
+
+    // 上下文丢失硬重建会替换活动 <canvas>；先查模型阻断（其守卫也会让 getter 返回 null），
+    // 再核对当前活动画布身份，变化或为 null 都立即中止，绝不 drawImage 旧画布。
+    const currentCanvas = getActiveCanvas();
+    if (!currentCanvas || currentCanvas !== initialSourceCanvas) {
+      throw new Error(
+        '导出期间 3D 画布已重建或暂不可用（可能因图形上下文丢失），已中止导出以避免输出旧帧或黑帧，请稍后重试',
+      );
+    }
 
     const { canvas, ctx } = createCompositeCanvas(width, height);
     const keepAlpha = Boolean(settings.transparent) && formatSupportsAlpha(format);
@@ -198,7 +220,7 @@ export async function exportStill(settings: ExportSettings): Promise<ExportResul
 
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(sourceCanvas, 0, 0, width, height);
+    ctx.drawImage(currentCanvas, 0, 0, width, height);
 
     // 文字图层是 DOM 覆盖层，不在 WebGL 画布内，必须在这里 2D 合成进成片
     drawTextLayers(

@@ -1,12 +1,12 @@
 /**
  * 模型注册表
  *
- * 各建模席位维护各自的 barrel 文件，由本表汇总（保持既有 37 款顺序不变，新增商业陈列样机追加在后）：
+ * 各建模席位维护各自的 barrel 文件，由本表汇总（保持既有 45 款顺序不变，新样机追加在后）：
  *   - devices/     → DEVICE_MODELS: ModelDefinition[]
  *   - print/       → PRINT_MODELS: ModelDefinition[]
  *   - packaging/   → PACKAGING_MODELS: ModelDefinition[]
  *   - apparel/     → APPAREL_MODELS: ModelDefinition[] 与 SET_MODELS: ModelDefinition[]
- *   - collections/ → COLLECTION_MODELS（第 6 席新增四款商业陈列样机）
+ *   - collections/ → COLLECTION_MODELS（既有 4 款 + 1.3.0 商业 4 款 + 复古 CRT 一体机与棉纸双折文件夹 2 款）
  */
 
 import type { ModelDefinition, MockupCategory, ParamBag } from '@/types/scene';
@@ -52,3 +52,14 @@ export const CATEGORY_LABELS: Record<MockupCategory, string> = {
   apparel: '服饰配件',
   set: '场景装置',
 };
+
+// 供取景使用的尺寸信息导出（默认包围盒 + 任意参数纯函数包围盒，供取景席读取）
+export {
+  COLLECTION_GEOMETRY_INFO,
+  COMMERCIAL_GEOMETRY_INFO,
+  NEW_COMMERCIAL_MODEL_IDS,
+  NEW_RETRO_FOLDER_MODEL_IDS,
+  computeCommercialBounds,
+  computeRetroFolderBounds,
+} from './collections';
+export type { CollectionGeometryInfo, LocalBounds } from './collections';

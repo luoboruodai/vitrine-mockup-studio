@@ -10,7 +10,7 @@
  * 1. 零运行时依赖：只 import type 类型，不 import three / registry / sceneStore，
  *    彻底避免 `sceneStore → framing → registry → models → media → sceneStore` 循环依赖，
  *    也不会触发 React / WebGL 副作用。输入对象（含 Immer Draft）只读不改，返回值全为新普通对象。
- * 2. 真实几何：为 37 个既有型号与 4 个新增型号按源码实测局部子部件（OBB / 圆环轮廓点）
+ * 2. 真实几何：为 41 个既有型号与 6 个新增型号按源码实测局部子部件（OBB / 圆环轮廓点）
  *    建立参数化几何剖面（含 lidAngle、standAngle、withKeyboard、foldAngle、openAngle、
  *    discOut、openLid、lidLift、layout 等），先转 object.transform 世界点云再投影拟合，
  *    不使用「一个包围球 + 固定 focusDistance」的粗放估算。
@@ -287,6 +287,101 @@ function pushLatheRings(out: V3[], profile: ReadonlyArray<readonly [number, numb
   for (const [y, rx, rz] of profile) pushRing(out, frame, y, rx, rz, segments);
 }
 
+/**
+ * 曲面薄壳包络采样：在 (u,v) 网格点沿外法线推入给定偏置距离（与 commercialShapes 数值/解析法线同规则），
+ * 使实厚壳与贴图层真实顶点均落在点云凸包内；全程纯数值计算，不引入 three 运行时。
+ */
+function pushOffsetGrid(
+  out: V3[],
+  mid: (u: number, v: number) => V3,
+  normalFn: ((u: number, v: number) => V3) | undefined,
+  segU: number,
+  segV: number,
+  offsets: readonly number[],
+): void {
+  const normalAt = (u: number, v: number): V3 => {
+    if (normalFn) {
+      return normalize(normalFn(u, v));
+    }
+    const e = 1e-4;
+    const u0 = clamp(u - e, 0, 1);
+    const u1 = clamp(u + e, 0, 1);
+    const v0 = clamp(v - e, 0, 1);
+    const v1 = clamp(v + e, 0, 1);
+    const pa = mid(u1, v);
+    const pb = mid(u0, v);
+    const pc = mid(u, v1);
+    const pd = mid(u, v0);
+    return normalize(
+      cross(
+        [pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2]],
+        [pc[0] - pd[0], pc[1] - pd[1], pc[2] - pd[2]],
+      ),
+    );
+  };
+  for (let iu = 0; iu <= segU; iu++) {
+    const u = iu / segU;
+    for (let iv = 0; iv <= segV; iv++) {
+      const v = iv / segV;
+      const m = mid(u, v);
+      const n = normalAt(u, v);
+      for (const d of offsets) {
+        out.push([m[0] + n[0] * d, m[1] + n[1] * d, m[2] + n[2] * d]);
+      }
+    }
+  }
+}
+
+/** 立式杂志铰接页包络（与 commercialShapes.hingedPageSurface 同一 mid / normal / curlLocal 解析式） */
+function pushHingedLeafEnvelope(
+  out: V3[],
+  hingeX: number,
+  hingeZ: number,
+  angleRad: number,
+  s0: number,
+  s1: number,
+  y0: number,
+  leafH: number,
+  curlAmp: number,
+  offsets: readonly number[],
+): void {
+  const cosA = Math.cos(angleRad);
+  const sinA = Math.sin(angleRad);
+  const curlLocal = (s: number, y: number): number => {
+    const tS = clamp(s / (s1 - s0), 0, 1);
+    const v = (y - y0) / leafH;
+    const cornerWave = 0.72 + 0.28 * Math.cos(Math.PI * (v - 0.3));
+    return curlAmp * Math.pow(tS, 2.3) * cornerWave;
+  };
+  const mid = (u: number, v: number): V3 => {
+    const s = s0 + u * (s1 - s0);
+    const y = y0 + v * leafH;
+    const zl = curlLocal(s, y);
+    return [hingeX + s * cosA - zl * sinA, y, hingeZ + s * sinA + zl * cosA];
+  };
+  const normal = (u: number, v: number): V3 => {
+    const s = s0 + u * (s1 - s0);
+    const y = y0 + v * leafH;
+    const e = 0.01;
+    const ds = (curlLocal(s + e, y) - curlLocal(s - e, y)) / (2 * e);
+    const dy = (curlLocal(s, y + e) - curlLocal(s, y - e)) / (2 * e);
+    const nx = -ds;
+    return [nx * cosA - sinA, -dy, nx * sinA + cosA];
+  };
+  pushOffsetGrid(out, mid, normal, 10, 8, offsets);
+}
+
+/** 与 commercialShapes.normalizeMinYToZero 一致：包络点云最低 y 归零（与真实部件整体平移保持同步） */
+function normalizeProfileMinY(pts: V3[]): void {
+  let minY = Infinity;
+  for (const p of pts) {
+    if (p[1] < minY) minY = p[1];
+  }
+  if (Number.isFinite(minY) && Math.abs(minY) > 1e-9) {
+    for (const p of pts) p[1] -= minY;
+  }
+}
+
 // ───────────────────────── 相机 FOV / 半正切（与 CameraRig 唯一真值源共享） ─────────────────────────
 
 /**
@@ -316,7 +411,7 @@ export function focalLengthToFovDegrees(focalLength: number, aspect: number): nu
   return 2 * Math.atan(tanHalfV) * RAD;
 }
 
-// ───────────────────────── 全型号局部几何剖面（37 既有 + 4 新增） ─────────────────────────
+// ───────────────────────── 全型号局部几何剖面（41 既有 + 6 新增样机，共 47 款） ─────────────────────────
 
 interface LocalProfile {
   /** 模型局部坐标系下的几何包络点云（cm） */
@@ -1014,6 +1109,233 @@ function buildLocalProfile(object: SceneObject): LocalProfile {
         addBox(pts, 16, 11.5, 18, 32, 23, 48, [0, -12.6, 0]);
       }
       return { points: pts, dirLocal: standardDir(22, 18), fill: 0.78, ...NORMAL_ELEV };
+    }
+
+    // ══════════ 高商业价值新增 4 款（与 collections/commercialShapes.ts 布局公式逐项同步） ══════════
+    case 'pack-perfume-bottle': {
+      const W = pNum(params, 'width', 8, 6.6, 10);
+      const H = pNum(params, 'height', 14, 13.4, 17);
+      const withCap = pBool(params, 'withCap', false);
+      const sticker = pStr(params, 'labelStyle', 'sticker') === 'sticker';
+      const topY = withCap ? H + 0.45 : H; // 外盖顶高于喷头 height+0.45
+      addBoxMinMax(pts, [-W * 0.5, 0, -W * 0.5], [W * 0.5, topY, W * 0.5]);
+      addBoxMinMax(pts, [-2.3, 2.2, W * 0.5 - 0.05], [2.3, topY - 1.2, W * 0.5 + (sticker ? 0.15 : 0.05)]);
+      return { points: pts, dirLocal: standardDir(22, 14), fill: 0.76, ...NORMAL_ELEV };
+    }
+
+    case 'pack-shopping-bag': {
+      const W = pNum(params, 'width', 32, 26, 40);
+      const H = pNum(params, 'height', 51, 42, 62);
+      const handleRise = pNum(params, 'handleRise', 11, 7, 15);
+      const bodyH = H - handleRise;
+      const halfD = pNum(params, 'depth', 12, 9, 16) * 0.5;
+      const bulgeAmp = pNum(params, 'fullness', 0.35, 0, 1) * 1.3;
+      const isRope = pStr(params, 'handleType', 'rope') !== 'ribbon';
+      const xG = W * 0.27;
+      const yHole = bodyH - 3.5;
+
+      const bodyHalfZ = halfD + bulgeAmp + 0.45; // 含贴图层/纸壳偏置与气眼环外沿
+      addBoxMinMax(pts, [-W * 0.5 - 0.05, 0, -bodyHalfZ], [W * 0.5 + 0.05, bodyH + 0.05, bodyHalfZ]);
+      // 提手拱包络（前后双面）：外弓至 halfD+5.12、横向至 xG+0.96、最高点即总高 H
+      const handleHalfZ = halfD + (isRope ? 5.2 : 5.25);
+      addBoxMinMax(pts, [-xG - 1.05, yHole - 0.6, -handleHalfZ], [xG + 1.05, H + 0.05, handleHalfZ]);
+      return { points: pts, dirLocal: standardDir(22, 14), fill: 0.75, ...NORMAL_ELEV };
+    }
+
+    case 'print-magazine-cover': {
+      const W = pNum(params, 'width', 22.5, 18, 26);
+      const H = pNum(params, 'height', 30, 24, 34);
+      const D = pNum(params, 'spineThickness', 2, 1.2, 3.2);
+      const openDeg = pNum(params, 'openAngle', 8, 0, 24);
+      const pageCurl = pNum(params, 'pageCurl', 0.32, 0, 1);
+      const leanDeg = pNum(params, 'leanBack', 5, -4, 16);
+
+      const raw: V3[] = [];
+      const halfIn = D * 0.5 - 0.12; // MAG_COVER_T = 0.12
+      const spineXCenter = -W * 0.5 - 0.085; // -W/2 - 0.015 - MAG_SPINE_T/2
+      pushBox(raw, M_IDENTITY, spineXCenter - 0.015, H * 0.5, 0, 0.26, H - 0.02, D + 0.16);
+
+      // 封底板 + 封底贴图层（z ∈ [-D/2 - 0.03, -D/2 + 0.12]）
+      pushBox(raw, M_IDENTITY, 0, H * 0.5, -D * 0.5 + 0.03, W + 0.04, H + 0.04, 0.2);
+
+      // 内页纸叠（zBlock + 0.06 弓形外凸）
+      const zFly1 = halfIn - 0.09 - 0.0175;
+      const zBlockTop = zFly1 - 0.18 - 0.0175 - 0.07;
+      const zBlockBot = -halfIn + 0.06;
+      const leafL = -W * 0.5 + 0.28;
+      const leafR = W * 0.5 - 0.136; // 含最大错页 stagger +0.044
+      const leafH = H - 0.24;
+      pushBox(
+        raw,
+        M_IDENTITY,
+        (leafL + leafR) * 0.5,
+        0.12 + leafH * 0.5,
+        (zBlockBot + zBlockTop + 0.06) * 0.5,
+        leafR - leafL + 0.12,
+        leafH + 0.08,
+        zBlockTop - zBlockBot + 0.24,
+      );
+
+      const hingeX = -W * 0.5 + 0.16;
+      const sCoverL = -0.13;
+      const sCoverR = W - 0.16;
+      const openRad = openDeg * DEG;
+      const baseCurl = pageCurl * 2.6;
+      const zFlys = [zFly1 - 0.18, zFly1 - 0.09, zFly1];
+      const flyFactors = [0.28, 0.52, 0.76];
+      for (let k = 0; k < 3; k++) {
+        const f = flyFactors[k];
+        pushHingedLeafEnvelope(raw, hingeX, zFlys[k], openRad * f, 0, sCoverR - 0.1 - 0.03 * (2 - k), 0.12, leafH, baseCurl * f, [-0.04, 0.04]);
+      }
+      // 前封面壳 [-0.06, 0.06] 与封面贴图 [0.078, 0.09]
+      pushHingedLeafEnvelope(raw, hingeX, halfIn + 0.06, openRad, sCoverL, sCoverR, 0, H, baseCurl, [-0.08, 0.12]);
+
+      // 后仰陈列角 makeRotationX(-leanRad) 旋转极值，再按真实 minY 平移落地归零
+      const leanMat = mRx(-leanDeg);
+      for (const p of raw) pts.push(applyMat(leanMat, p));
+      normalizeProfileMinY(pts);
+      return { points: pts, dirLocal: standardDir(20, 11), fill: 0.75, ...NORMAL_ELEV };
+    }
+
+    case 'print-table-tent': {
+      const W = pNum(params, 'width', 12, 9, 20);
+      const H = pNum(params, 'height', 17.2, 12, 28);
+      const tiltDeg = pNum(params, 'tiltAngle', 18, 10, 32);
+      const tiltRad = tiltDeg * DEG;
+      const cosT = Math.cos(tiltRad);
+      const sinT = Math.sin(tiltRad);
+      const creaseGap = 0.153; // TENT_CARD_T(0.18) * 0.85
+      const originY = H - 0.18; // H - TENT_CAP_HY(0.36)/2
+      const L = (originY - 0.09 * sinT) / cosT;
+
+      // 前后斜板（倾角 tiltRad 已烘入 y/z）：面板壳 [-0.09, 0.09] 与贴图 [0.108, 0.12]
+      for (const side of [1, -1] as const) {
+        const mid = (u: number, v: number): V3 => {
+          const s = L - v * (L + 0.08);
+          const bow = 0.06 * Math.sin(Math.PI * clamp(s / L, 0, 1));
+          return [
+            (u - 0.5) * W,
+            originY - s * cosT + sinT * bow,
+            side * (creaseGap + s * sinT + cosT * bow),
+          ];
+        };
+        pushOffsetGrid(pts, mid, undefined, 4, 24, [-0.11, 0.14]);
+      }
+
+      // 顶部圆折脊套：rotateY(π/2) 后 x 宽 W、z 宽 capDZ、y ∈ [originY-0.18, originY+0.18]
+      const capDZ = 2 * (creaseGap + 0.09 * cosT) + 0.16;
+      pushBox(pts, compose(mT(0, originY, 0), mRy(90)), 0, 0, 0, capDZ + 0.04, 0.4, W + 0.04);
+      normalizeProfileMinY(pts);
+      return { points: pts, dirLocal: standardDir(24, 20), fill: 0.75, ...NORMAL_ELEV };
+    }
+
+    // ══════════ 追加 2 款原创样机（与 collections/retroAndFolder.ts 纯几何构建逐项同步） ══════════
+    case 'device-retro-computer': {
+      // 局部原点：底脚 minY 归零（y∈[0,H]），壳体居中 x∈[-W/2,W/2]；
+      // 构建器末尾统一 geometry.translate(0, 0, -6)，故 z 包络同步含 RETRO_LOCAL_Z_PIVOT=-6 偏移：
+      // 后接口/电源环最外至 zBack-0.23-6，前旋钮指示线最前至 zFront+0.84-6。
+      const W = pNum(params, 'width', 28, 24, 32);
+      const H = pNum(params, 'height', 32.4, 28, 38);
+      const D = pNum(params, 'depth', 22.5, 18, 28);
+      addBoxMinMax(
+        pts,
+        [-W * 0.5 - 0.4, 0, -D * 0.5 - 6.3],
+        [W * 0.5 + 0.4, H + 0.05, D * 0.5 - 5.1],
+      );
+      return { points: pts, dirLocal: standardDir(32, 16), fill: 0.75, ...NORMAL_ELEV };
+    }
+
+    case 'print-paper-folder': {
+      // 铰链坐标系：书脊内弧圆心在原点，背板沿 +X（内面 z=-R，材料 z∈[-R-t, -R+bow]），
+      // 封面切点 T=(-R sinθ, 0, R cosθ)、切向 (cosθ, 0, sinθ)、外法向 (-sinθ, 0, cosθ)。
+      // 构建器先把全部部件 Ry(10°)，再平移使整体 AABB 的 X/Z 中心归零、minY 归零。
+      // 因此真实局部顶点必落在对称盒 [-Sx/2,Sx/2]×[0,Sy]×[-Sz/2,Sz/2] 内，
+      // 其中 S 为真实旋转包围盒跨度；取子部件包络旋转点云的跨度 S_env ≥ S_real 即可严格包住。
+      const L = pNum(params, 'panelWidth', 21.4, 17, 26);
+      const H = pNum(params, 'height', 29.8, 22, 34);
+      const openDeg = pNum(params, 'openAngle', 64, 0, 135);
+      const pocketDepth = pNum(params, 'pocketDepth', 0.82, 0.4, 1.3);
+      const curl = pNum(params, 'paperCurl', 0.35, 0, 1);
+      const showTab = pBool(params, 'edgeTab', true);
+      const R = 1.18;
+      const t = 0.085;
+      const maxBow = curl * 0.34; // bow(s,y) = curl*(0.24u² + 0.1 sin(πv)u²) 在 u,v∈[0,1] 的上界
+      const openRad = openDeg * DEG;
+
+      // 封面局部基（s, y, zLocal）→ 铰链坐标：T + s*coverX + zLocal*coverZ（等价于 mRy(-openDeg)）
+      const coverBasis = compose(
+        mT(-R * Math.sin(openRad), 0, R * Math.cos(openRad)),
+        mRy(-openDeg),
+      );
+      const spineMinX = openRad <= Math.PI / 2 ? -(R + t) : -(R + t) * Math.sin(openRad);
+      const spineZEnd = (R + t) * Math.cos(openRad);
+      const spineMinZ = Math.min(-(R + t), spineZEnd);
+      const spineMaxZ = Math.max(-(R + t), spineZEnd);
+      const yTab0 = H * 0.64;
+
+      const hingeBoxes: Array<{ basis: Mat4; min: V3; max: V3 }> = [
+        // U 型圆折书脊（内外弧 rad∈[R,R+t]）
+        {
+          basis: M_IDENTITY,
+          min: [spineMinX - 0.02, -0.02, spineMinZ - 0.02],
+          max: [0.02, H + 0.02, spineMaxZ + 0.02],
+        },
+        // 背板壳（局部 z∈[bow-t, bow]）
+        {
+          basis: M_IDENTITY,
+          min: [-0.02, -0.02, -R - t - 0.05],
+          max: [L + 0.02, H + 0.02, -R + maxBow + 0.05],
+        },
+        // 封面壳 + 封面贴图层（zLocal∈[bow, bow+t+0.038]，贴图 s/y 均在面板内）
+        {
+          basis: coverBasis,
+          min: [-0.02, -0.02, -0.02],
+          max: [L + 0.02, H + 0.02, maxBow + t + 0.06],
+        },
+        // 内侧风琴插袋壁、左右/底部风琴折与内锁舌（铰链 z 上界含 maxBowPocket+pocketDepth+pocketT）
+        {
+          basis: M_IDENTITY,
+          min: [R, 0.8, -R - 0.12],
+          max: [L, 0.95 + H * 0.365 + 0.12, -R + maxBow + pocketDepth + 0.2],
+        },
+      ];
+      if (showTab) {
+        // 外缘 U 型对折标签舌片（仅贴背板外缘，不随封面旋转）
+        hingeBoxes.push({
+          basis: M_IDENTITY,
+          min: [L - 0.1, yTab0 - 0.05, -R - t - 0.12],
+          max: [L + 2.6 + (maxBow + t) * 0.5, yTab0 + 4.65, -R + maxBow + 0.12],
+        });
+      }
+
+      // 计算子部件包络经 Ry(10°) 后的跨度（y 不受偏航影响，旋转盒 8 角点给出精确旋转 AABB）
+      const yawMat = mRy(10);
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      for (const b of hingeBoxes) {
+        const m = compose(yawMat, b.basis);
+        for (const x of [b.min[0], b.max[0]]) {
+          for (const y of [b.min[1], b.max[1]]) {
+            for (const z of [b.min[2], b.max[2]]) {
+              const p = applyMat(m, [x, y, z]);
+              if (p[0] < minX) minX = p[0];
+              if (p[0] > maxX) maxX = p[0];
+              if (p[1] < minY) minY = p[1];
+              if (p[1] > maxY) maxY = p[1];
+              if (p[2] < minZ) minZ = p[2];
+              if (p[2] > maxZ) maxZ = p[2];
+            }
+          }
+        }
+      }
+      const halfSpanX = (maxX - minX) * 0.5;
+      const halfSpanZ = (maxZ - minZ) * 0.5;
+      addBoxMinMax(pts, [-halfSpanX, 0, -halfSpanZ], [halfSpanX, maxY - minY, halfSpanZ]);
+      return { points: pts, dirLocal: standardDir(28, 20), fill: 0.75, ...NORMAL_ELEV };
     }
 
     default: {

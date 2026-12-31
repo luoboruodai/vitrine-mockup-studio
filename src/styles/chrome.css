@@ -1,0 +1,292 @@
+/* Vitrine · 范样橱窗 — 顶栏与侧栏外壳样式（第 4 席：品牌项目名回左上、画质画幅居中、头部去重）
+ * 本文件在 index.css 中位于 panels.css 之后加载，仅覆盖外壳层，不改 tokens / panels.css。
+ */
+
+/* ── 顶栏三区网格：左（开关+字标+项目名）/ 中（画质+画幅）/ 右（辅助线+工具+导出）──
+ * 左右等宽 1fr 轨道 + 中间 auto 轨道：中段在可用标题栏安全区内恒居中，项目改名、侧栏开合、导出百分比变化都不推挤中段（kubai 028 / 033 §2）；
+ * 三组分列排布不重叠，Windows 右上 146px 系统按钮留白由 panels.css / app.css 原样保留（不在此覆盖 padding-right）。 */
+.af-hud-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  justify-content: stretch;
+  align-items: center;
+  column-gap: var(--af-space-3);
+}
+
+/* macOS 红绿灯（trafficLightPosition {x:16,y:16}）右缘约 68px：左组外缘固定在距窗口左缘 92px 处（.af-hud-top 自身 left = --af-hud-gap） */
+.af-hud-top[data-macos='true'] {
+  padding-left: calc(92px - var(--af-hud-gap));
+}
+
+/* HUD 隐藏态仅一枚恢复按钮，保持原 flex 左对齐布局 */
+.af-hud-top.af-hud-top--restore {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.af-hud-top .af-topbar-group {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.af-hud-top .af-topbar-group--left {
+  justify-self: start;
+  flex: 0 1 auto;
+  gap: var(--af-space-1);
+}
+
+.af-hud-top .af-topbar-group--center {
+  justify-self: center;
+  gap: var(--af-space-1);
+}
+
+.af-hud-top .af-topbar-group--right {
+  justify-self: end;
+  gap: var(--af-space-2);
+}
+
+/* ── 左组：侧栏开关常驻首格，两态同尺寸同透明底，开合侧栏不挪位不换形（kubai 028 / 036 §3） ── */
+.af-hud-top .af-topbar-group--left .af-topbar-toggle-slot--sidebar {
+  flex: 0 0 auto;
+  width: 30px;
+}
+
+.af-hud-top .af-topbar-group--left .af-topbar-toggle-slot--sidebar .af-icon-btn,
+.af-hud-top .af-topbar-group--left .af-topbar-toggle-slot--sidebar .af-icon-btn--active,
+.af-hud-top .af-topbar-group--left .af-topbar-toggle-slot--sidebar .af-icon-btn[aria-pressed='true'],
+.af-hud-top .af-topbar-group--left .af-topbar-toggle-slot--sidebar .af-icon-btn[aria-pressed='false'] {
+  width: 30px;
+  height: 30px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--af-text-dim);
+}
+
+.af-hud-top .af-topbar-group--left .af-topbar-toggle-slot--sidebar .af-icon-btn:hover:not(:disabled),
+.af-hud-top .af-topbar-group--left .af-topbar-toggle-slot--sidebar .af-icon-btn[aria-pressed='true']:hover:not(:disabled),
+.af-hud-top .af-topbar-group--left .af-topbar-toggle-slot--sidebar .af-icon-btn[aria-pressed='false']:hover:not(:disabled) {
+  background: var(--af-fill-hover);
+  border-color: transparent;
+  color: var(--af-text);
+}
+
+.af-hud-top .af-topbar-group--left .af-topbar-toggle-slot--sidebar .af-icon-btn:focus-visible {
+  outline: 2px solid var(--af-accent);
+  outline-offset: 2px;
+}
+
+/* 品牌字标常显于顶栏左组（覆盖 panels.css <900px 隐藏 .af-topbar-brand 的规则） */
+.af-hud-top .af-topbar-group--left .af-topbar-brand {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  padding: 0 var(--af-space-1);
+}
+
+.af-hud-top .af-topbar-group--left .af-topbar-brand__wordmark {
+  font-family: var(--af-font-serif);
+  font-size: var(--af-text-base);
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* 项目名紧随字标：固定宽度槽 + 省略号截断；按钮与输入框同尺寸同字重同内边距，进入/退出编辑零横跳（kubai 028 / 007 / 029） */
+.af-hud-top .af-topbar-group--left .af-topbar-project {
+  flex: 0 1 auto;
+  width: clamp(104px, 11vw, 160px);
+  min-width: 0;
+  max-width: 100%;
+  height: 30px;
+}
+
+.af-hud-top .af-topbar-group--left .af-topbar-project__btn,
+.af-hud-top .af-topbar-group--left .af-topbar-project__input {
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 0 var(--af-space-2);
+  font-size: var(--af-text-sm);
+  font-weight: 500;
+  line-height: 1;
+}
+
+.af-hud-top .af-topbar-group--left .af-topbar-project__btn {
+  justify-content: flex-start;
+  color: var(--af-text-dim);
+}
+
+.af-hud-top .af-topbar-group--left .af-topbar-project__btn:hover:not(:disabled) {
+  background: var(--af-fill-hover);
+  color: var(--af-text);
+}
+
+.af-topbar-project__text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ── 中段：画质 + 画幅同胶囊成组（组内 4px、组间 ≥8px，kubai 033 §1）；各档位固定控件宽度，切换值不改胶囊宽（kubai 028 §1d/e） ── */
+.af-hud-top .af-topbar-quality {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.af-hud-top .af-topbar-quality .af-segmented {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.af-hud-top .af-topbar-quality .af-segmented--sm > button {
+  padding: 0 var(--af-space-2);
+  font-weight: 500;
+}
+
+.af-hud-top .af-aspect-picker {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.af-hud-top .af-aspect-trigger {
+  width: 132px;
+  max-width: 100%;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+/* ── 右组：辅助线、帮助、HUD、检查器开关、导出；组间留白大于组内图标间距，去掉 margin+gap 双重间距（kubai 033 §1） ── */
+.af-hud-top .af-topbar-group--right .af-topbar-utility {
+  margin-left: 0;
+  gap: var(--af-space-1);
+}
+
+.af-hud-top .af-topbar-group--right .af-topbar-export-slot {
+  margin-left: 0;
+}
+
+.af-hud-top .af-topbar-group--right .af-icon-btn {
+  width: 30px;
+  height: 30px;
+}
+
+.af-hud-top .af-topbar-group--right .af-topbar-export {
+  width: 76px;
+  min-width: 76px;
+}
+
+/* ── 侧栏头部：品牌与项目名已回顶栏左组，头部直接以页签开头，底部一根 1px 细线分隔（kubai 033 §1 去重） ── */
+.af-sidebar .af-sidebar-head {
+  flex: 0 0 auto;
+  padding: var(--af-space-2) var(--af-space-3);
+  border-bottom: 1px solid var(--af-line);
+}
+
+/* 页签去内层深色轨道盒：透明底 + 单一浅填充滑块，不再框中框（kubai 033 §1 / 020 / 036 §7） */
+.af-sidebar-head .af-panel-tabs-bar {
+  padding: 0;
+  border-bottom: 0;
+}
+
+.af-sidebar-head .af-panel-tabs.af-segmented {
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.af-sidebar-head .af-panel-tabs .af-segmented__thumb {
+  top: 0;
+  height: 100%;
+  border: 0;
+  border-radius: var(--af-radius-sm);
+  background: var(--af-fill-active);
+  box-shadow: none;
+}
+
+.af-sidebar-head .af-panel-tabs.af-segmented > button {
+  height: 32px;
+  padding: 0 var(--af-space-1);
+  gap: 6px;
+  border-radius: var(--af-radius-sm);
+  font-size: var(--af-text-sm);
+}
+
+/* ── 窄屏降级（kubai 029 顺序 + kubai 028 防跳）：先收项目名宽度与画幅槽、去掉画幅前缀（panels.css <1200px），再让侧轨按内容定宽 ── */
+@media (max-width: 1199.98px) {
+  .af-hud-top {
+    column-gap: var(--af-space-2);
+  }
+
+  .af-hud-top .af-topbar-group--left .af-topbar-project {
+    width: clamp(80px, 10vw, 120px);
+  }
+
+  .af-hud-top .af-topbar-quality .af-segmented--sm > button {
+    padding: 0 7px;
+  }
+
+  .af-hud-top .af-aspect-trigger {
+    width: 104px;
+  }
+
+  .af-hud-top .af-topbar-group--right {
+    gap: 6px;
+  }
+}
+
+/* <900px：左右轨道 max-content 定宽不收缩、中段在剩余空间内居中并整体可缩（min-width:0 + 省略号），轨道层面杜绝与左右重叠 */
+@media (max-width: 899.98px) {
+  .af-hud-top {
+    grid-template-columns: max-content minmax(0, 1fr) max-content;
+    column-gap: var(--af-space-2);
+  }
+
+  .af-hud-top .af-topbar-group--left .af-topbar-project {
+    width: clamp(56px, 10vw, 88px);
+  }
+
+  .af-hud-top .af-topbar-quality .af-segmented--sm > button {
+    padding: 0 5px;
+  }
+
+  .af-hud-top .af-aspect-trigger {
+    width: 96px;
+    padding: 0 6px;
+    gap: 4px;
+  }
+
+  .af-hud-top .af-topbar-group--right .af-icon-btn {
+    width: 28px;
+  }
+
+  .af-hud-top .af-topbar-group--right .af-topbar-export {
+    width: 68px;
+    min-width: 68px;
+  }
+}
+
+/* 极窄浏览器预览（<640px）：收起顶栏字标保项目名与全部功能入口可达，字标仍在顶栏 DOM 与窗口标题中 */
+@media (max-width: 639.98px) {
+  .af-hud-top .af-topbar-group--left .af-topbar-brand {
+    display: none;
+  }
+
+  .af-hud-top .af-topbar-group--left .af-topbar-project {
+    width: clamp(48px, 16vw, 72px);
+  }
+}
+
+/* WebGL 上下文丢失/恢复提示条（画布内底部居中，不拦截画布交互） */
+.af-stage-recovery {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 6;
+  pointer-events: auto;
+  max-width: min(420px, calc(100% - 32px));
+}

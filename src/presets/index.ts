@@ -14,6 +14,8 @@ export const OFFICIAL_PRESETS: ScenePreset[] = [
   ...OFFICIAL_ANIMATED_PRESETS,
 ];
 
+export { STUDIO_SCENE_PRESETS } from '@/ui/panels/presets/studioScenes';
+export { CHROME_SCENE_PRESETS } from '@/ui/panels/presets/chromeScenes';
 export const OFFICIAL_STATIC: ScenePreset[] = OFFICIAL_STATIC_PRESETS;
 export const OFFICIAL_ANIMATED: ScenePreset[] = OFFICIAL_ANIMATED_PRESETS;
 

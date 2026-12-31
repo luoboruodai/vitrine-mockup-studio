@@ -19,15 +19,22 @@
  * - 主光/补光/轮廓光按预设配色并随 environment.intensity 与 environment.rotation（含关键帧）联动。
  */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
-import { ContactShadows, MeshReflectorMaterial } from '@react-three/drei';
+import { MeshReflectorMaterial as ReflectorMaterialClass } from '@react-three/drei/materials/MeshReflectorMaterial';
+import { BlurPass } from '@react-three/drei/materials/BlurPass';
 import * as THREE from 'three';
 import { useSceneStore } from '@/store/sceneStore';
 import { HdriEnvironment } from './HdriEnvironment';
 import { BackdropDome } from './BackdropDome';
-import { HDRI_DIRECT } from './hdriPresets';
-import { registerPoseApplier } from './canvasBridge';
+import { HDRI_CYC, HDRI_DIRECT } from './hdriPresets';
+import {
+  getPoseOverride,
+  getStageRestoreEpoch,
+  isStageContextLost,
+  registerPoseApplier,
+  subscribeStageContext,
+} from './canvasBridge';
 
 export const STAGE_LAYER_UI = 1;
 export const STAGE_LAYER_BACKDROP = 2;
@@ -39,6 +46,429 @@ const MIRROR_BLUR: [number, number] = [170, 170];
 
 function clamp01(v: number, fallback = 0): number {
   return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fallback;
+}
+
+const BLUR_VERTEX = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
+  }
+`;
+
+const H_BLUR_FRAGMENT = /* glsl */ `
+  uniform sampler2D tDiffuse;
+  uniform float h;
+  varying vec2 vUv;
+  void main() {
+    vec4 sum = vec4( 0.0 );
+    sum += texture2D( tDiffuse, vec2( vUv.x - 4.0 * h, vUv.y ) ) * 0.051;
+    sum += texture2D( tDiffuse, vec2( vUv.x - 3.0 * h, vUv.y ) ) * 0.0918;
+    sum += texture2D( tDiffuse, vec2( vUv.x - 2.0 * h, vUv.y ) ) * 0.12245;
+    sum += texture2D( tDiffuse, vec2( vUv.x - 1.0 * h, vUv.y ) ) * 0.1531;
+    sum += texture2D( tDiffuse, vec2( vUv.x, vUv.y ) ) * 0.1633;
+    sum += texture2D( tDiffuse, vec2( vUv.x + 1.0 * h, vUv.y ) ) * 0.1531;
+    sum += texture2D( tDiffuse, vec2( vUv.x + 2.0 * h, vUv.y ) ) * 0.12245;
+    sum += texture2D( tDiffuse, vec2( vUv.x + 3.0 * h, vUv.y ) ) * 0.0918;
+    sum += texture2D( tDiffuse, vec2( vUv.x + 4.0 * h, vUv.y ) ) * 0.051;
+    gl_FragColor = sum;
+  }
+`;
+
+const V_BLUR_FRAGMENT = /* glsl */ `
+  uniform sampler2D tDiffuse;
+  uniform float v;
+  varying vec2 vUv;
+  void main() {
+    vec4 sum = vec4( 0.0 );
+    sum += texture2D( tDiffuse, vec2( vUv.x, vUv.y - 4.0 * v ) ) * 0.051;
+    sum += texture2D( tDiffuse, vec2( vUv.x, vUv.y - 3.0 * v ) ) * 0.0918;
+    sum += texture2D( tDiffuse, vec2( vUv.x, vUv.y - 2.0 * v ) ) * 0.12245;
+    sum += texture2D( tDiffuse, vec2( vUv.x, vUv.y - 1.0 * v ) ) * 0.1531;
+    sum += texture2D( tDiffuse, vec2( vUv.x, vUv.y ) ) * 0.1633;
+    sum += texture2D( tDiffuse, vec2( vUv.x, vUv.y + 1.0 * v ) ) * 0.1531;
+    sum += texture2D( tDiffuse, vec2( vUv.x, vUv.y + 2.0 * v ) ) * 0.12245;
+    sum += texture2D( tDiffuse, vec2( vUv.x, vUv.y + 3.0 * v ) ) * 0.0918;
+    sum += texture2D( tDiffuse, vec2( vUv.x, vUv.y + 4.0 * v ) ) * 0.051;
+    gl_FragColor = sum;
+  }
+`;
+
+// 零分配数值哈希：把 float64 位模式折进 32 位 FNV 混合，供静止态逐帧比对投影源状态
+const HASH_F64 = new Float64Array(1);
+const HASH_U32 = new Uint32Array(HASH_F64.buffer);
+
+function hashInt(h: number, v: number): number {
+  return Math.imul(h ^ (v | 0), 16777619) >>> 0;
+}
+
+function hashFloat(h: number, v: number): number {
+  HASH_F64[0] = Number.isFinite(v) ? v : 0;
+  h = Math.imul(h ^ HASH_U32[0], 16777619) >>> 0;
+  return Math.imul(h ^ HASH_U32[1], 16777619) >>> 0;
+}
+
+function hashLocalTransform(h: number, obj: THREE.Object3D): number {
+  h = hashFloat(h, obj.position.x);
+  h = hashFloat(h, obj.position.y);
+  h = hashFloat(h, obj.position.z);
+  h = hashFloat(h, obj.quaternion.x);
+  h = hashFloat(h, obj.quaternion.y);
+  h = hashFloat(h, obj.quaternion.z);
+  h = hashFloat(h, obj.quaternion.w);
+  h = hashFloat(h, obj.scale.x);
+  h = hashFloat(h, obj.scale.y);
+  h = hashFloat(h, obj.scale.z);
+  return h;
+}
+
+/**
+ * 与 shadowCamera（layer 0）实际参与离屏绘制的对象集合对齐的场景签名：
+ * - 严格按 Three `projectObject` 语义跳过 `visible=false` 整棵子树；
+ * - 对可见容器（Group/Object3D）混合局部 position/quaternion/scale，父组位移不会漏检；
+ * - 只对 layer 0 的 mesh/line/points 混合局部变换、geometry.id 与 material.visible
+ *   （Three 即使使用 overrideMaterial 也会按 material.visible 过滤 renderList）；
+ * - 跳过相机、灯光与非 layer 0 的背景球/角标自身变换，避免仅旋转主相机时误判置脏。
+ */
+function hashShadowScene(obj: THREE.Object3D, layerMask: number, h: number): number {
+  if (!obj.visible) return h;
+  h = hashInt(h, obj.id);
+  const mesh = obj as THREE.Mesh;
+  const isRenderable = Boolean(mesh.isMesh || 'isLine' in obj || 'isPoints' in obj || 'isSprite' in obj);
+  if (isRenderable) {
+    if ((obj.layers.mask & layerMask) !== 0) {
+      h = hashInt(h, 0x9e37);
+      h = hashLocalTransform(h, obj);
+      h = hashInt(h, mesh.geometry ? mesh.geometry.id : 0);
+      const material = mesh.material;
+      if (Array.isArray(material)) {
+        h = hashInt(h, material.length);
+        for (let i = 0; i < material.length; i++) {
+          h = hashInt(h, material[i]?.visible ? 1 : 0);
+        }
+      } else {
+        h = hashInt(h, material?.visible ? 1 : 0);
+      }
+    }
+  } else if (!('isCamera' in obj) && !('isLight' in obj)) {
+    h = hashLocalTransform(h, obj);
+  }
+  const children = obj.children;
+  for (let i = 0; i < children.length; i++) {
+    h = hashShadowScene(children[i], layerMask, h);
+  }
+  return h;
+}
+
+/**
+ * 自管理 ContactShadows（与 drei ContactShadows 着色与投影参数一致，补齐其缺失的清屏、深度遮挡与资源释放）：
+ * - drei ContactShadows 在 useMemo 创建 2 张 RenderTarget 与 3 个材质却从不 dispose：切换地面材质或画质档
+ *   每次都会泄漏数十 MB 显存，长会话显存膨胀引发 GPU 进程重置（整窗频闪黑）与 WebGL 上下文丢失；
+ * - 置脏重烘：监听对象列表/变换/参数/材质与对象可见性/阴影参数/画布尺寸/WebGL 恢复代次并逐帧比对场景签名；
+ *   静止时直接复用已烘好的 RenderTarget（零深度场景渲染、零模糊 Pass）；动画播放、时间轴走帧、拖拽变换
+ *   （store transform 连续写入）与导出/姿态覆盖期间强制每帧重烘，确保动态阴影逐帧正确；
+ * - shadowCamera 明确只渲染 layer 0（模型所在层），不盲 traverse 覆盖相机图层（避免拍进 layer 1 阴影面片、
+ *   layer 2 背景球与 layer 3 选中角标）；阴影面片自身放在 layer 1，仅主相机可见；
+ * - EffectComposer 会把 gl.autoClear 置为 false：离屏深度与模糊 RT 若依赖自动清屏会永久累积历史样机残影，
+ *   并被模糊 Pass 反复扩散成椭圆盘与白环；因此**每次重烘（含切换样机后的首次重烘）仍显式放开颜色/深度写掩码，
+ *   以 (0,0,0,0) 清颜色、以 1 清深度再渲染**，并在 finally 中完整恢复
+ *   clearColor/clearAlpha/autoClear/shadowMap/renderTarget/background/overrideMaterial；
+ * - depthMaterial 开启 depthTest/depthWrite + DoubleSide：仰拍正交相机到地面最近（最低）的表面稳定胜出，
+ *   不受网格绘制顺序影响，避免高层几何或开口内壁覆盖底部接触阴影形成环带与孔洞。
+ */
+function ManagedContactShadows({
+  position,
+  opacity,
+  blur,
+  scale,
+  far,
+  near,
+  resolution,
+  color,
+  layer,
+}: {
+  position: [number, number, number];
+  opacity: number;
+  blur: number;
+  scale: number;
+  far: number;
+  near: number;
+  resolution: number;
+  color: string;
+  layer: number;
+}) {
+  const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
+  const sizeWidth = useThree((s) => s.size.width);
+  const sizeHeight = useThree((s) => s.size.height);
+  const dpr = useThree((s) => s.viewport.dpr);
+  const groupRef = useRef<THREE.Group>(null);
+  const meshRef = useRef<THREE.Mesh>(null);
+  const shadowCameraRef = useRef<THREE.OrthographicCamera>(null);
+  const dirtyRef = useRef(true);
+  const hasBakedRef = useRef(false);
+  const lastSignatureRef = useRef(0);
+  const lastPlayheadRef = useRef<number | null>(null);
+  const lastRestoreEpochRef = useRef(getStageRestoreEpoch());
+  const prevClearColor = useMemo(() => new THREE.Color(), []);
+
+  const width = Number.isFinite(scale) ? scale : 170;
+  const height = width;
+  const safeResolution = Number.isFinite(resolution) ? Math.max(64, Math.round(resolution)) : 512;
+  const safeBlur = Number.isFinite(blur) ? Math.max(0.1, blur) : 2.6;
+  const px = position[0];
+  const py = position[1];
+  const pz = position[2];
+
+  const resources = useMemo(() => {
+    const renderTarget = new THREE.WebGLRenderTarget(safeResolution, safeResolution, {
+      depthBuffer: true,
+      stencilBuffer: false,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+    });
+    const renderTargetBlur = new THREE.WebGLRenderTarget(safeResolution, safeResolution, {
+      depthBuffer: false,
+      stencilBuffer: false,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+    });
+    renderTargetBlur.texture.generateMipmaps = false;
+    renderTarget.texture.generateMipmaps = false;
+
+    const planeGeometry = new THREE.PlaneGeometry(width, height).rotateX(Math.PI / 2);
+    const blurPlane = new THREE.Mesh(planeGeometry);
+    blurPlane.layers.set(0);
+    blurPlane.frustumCulled = false;
+
+    const depthMaterial = new THREE.MeshDepthMaterial();
+    depthMaterial.depthTest = true;
+    depthMaterial.depthWrite = true;
+    depthMaterial.side = THREE.DoubleSide;
+    depthMaterial.blending = THREE.NoBlending;
+    depthMaterial.onBeforeCompile = (shader) => {
+      shader.uniforms = {
+        ...shader.uniforms,
+        ucolor: { value: new THREE.Color(color) },
+      };
+      shader.fragmentShader = shader.fragmentShader
+        .replace('void main() {', 'uniform vec3 ucolor;\nvoid main() {')
+        .replace(
+          'vec4( vec3( 1.0 - fragCoordZ ), opacity );',
+          'vec4( ucolor * fragCoordZ * 2.0, ( 1.0 - fragCoordZ ) * 1.0 );',
+        );
+    };
+
+    const horizontalBlurMaterial = new THREE.ShaderMaterial({
+      uniforms: { tDiffuse: { value: null }, h: { value: 1 / 512 } },
+      vertexShader: BLUR_VERTEX,
+      fragmentShader: H_BLUR_FRAGMENT,
+    });
+    const verticalBlurMaterial = new THREE.ShaderMaterial({
+      uniforms: { tDiffuse: { value: null }, v: { value: 1 / 512 } },
+      vertexShader: BLUR_VERTEX,
+      fragmentShader: V_BLUR_FRAGMENT,
+    });
+    verticalBlurMaterial.depthTest = horizontalBlurMaterial.depthTest = false;
+    verticalBlurMaterial.depthWrite = horizontalBlurMaterial.depthWrite = false;
+
+    const planeMaterial = new THREE.MeshBasicMaterial({
+      transparent: true,
+      map: renderTarget.texture,
+      opacity: 1,
+      depthWrite: false,
+    });
+
+    return {
+      renderTarget,
+      renderTargetBlur,
+      planeGeometry,
+      blurPlane,
+      depthMaterial,
+      horizontalBlurMaterial,
+      verticalBlurMaterial,
+      planeMaterial,
+    };
+  }, [safeResolution, width, height, color]);
+
+  useEffect(() => {
+    return () => {
+      resources.renderTarget.dispose();
+      resources.renderTargetBlur.dispose();
+      resources.planeGeometry.dispose();
+      resources.depthMaterial.dispose();
+      resources.horizontalBlurMaterial.dispose();
+      resources.verticalBlurMaterial.dispose();
+      resources.planeMaterial.dispose();
+    };
+  }, [resources]);
+
+  useLayoutEffect(() => {
+    groupRef.current?.layers.set(layer);
+    meshRef.current?.layers.set(layer);
+    // 阴影相机只看 layer 0（模型），绝看不到 layer 1 阴影面片自身、layer 2 背景球与 layer 3 选中角标
+    shadowCameraRef.current?.layers.set(0);
+  }, [layer, resources]);
+
+  useLayoutEffect(() => {
+    resources.planeMaterial.opacity = clamp01(opacity, 0.55);
+  }, [resources, opacity]);
+
+  // 新 RT/材质（分辨率、尺寸、颜色变化）必须重烘，绝不直接复用未初始化的新 RenderTarget
+  useLayoutEffect(() => {
+    hasBakedRef.current = false;
+    dirtyRef.current = true;
+  }, [resources]);
+
+  // 阴影参数、画布尺寸/DPR 变化置脏（opacity 只作用面片材质、不进 RT，原地生效无需重烘；恢复代次由下方同步监听置脏）
+  useLayoutEffect(() => {
+    dirtyRef.current = true;
+  }, [safeBlur, near, far, px, py, pz, layer, sizeWidth, sizeHeight, dpr]);
+
+  // 对象列表/变换/参数/可见性、时间轴 scrub/走帧、导出开关与 WebGL 上下文事件置脏（同步订阅，无需 React 重渲）
+  useEffect(() => {
+    const unsubStore = useSceneStore.subscribe((state, prev) => {
+      if (
+        state.objects !== prev.objects ||
+        state.stage !== prev.stage ||
+        state.quality !== prev.quality ||
+        state.playhead !== prev.playhead ||
+        state.timeline !== prev.timeline ||
+        state.exporting !== prev.exporting ||
+        state.assets !== prev.assets
+      ) {
+        dirtyRef.current = true;
+      }
+    });
+    const unsubContext = subscribeStageContext(() => {
+      dirtyRef.current = true;
+    });
+    return () => {
+      unsubStore();
+      unsubContext();
+    };
+  }, []);
+
+  // 姿态总线直写 Three 变换（不经过 store 引用变化）时置脏
+  useEffect(() => {
+    return registerPoseApplier(() => {
+      dirtyRef.current = true;
+    });
+  }, []);
+
+  useFrame(() => {
+    const shadowCamera = shadowCameraRef.current;
+    const group = groupRef.current;
+    if (!shadowCamera || !group) return;
+    if (isStageContextLost(gl)) return;
+
+    const st = useSceneStore.getState();
+    const playheadNow = Number.isFinite(st.playhead) ? st.playhead : 0;
+    const restoreEpochNow = getStageRestoreEpoch();
+    if (restoreEpochNow !== lastRestoreEpochRef.current) {
+      lastRestoreEpochRef.current = restoreEpochNow;
+      dirtyRef.current = true;
+    }
+
+    // 动画播放、时间轴走帧、逐帧覆盖与导出期间强制每帧重烘
+    const forceEveryFrame =
+      st.exporting ||
+      st.timeline.playing ||
+      getPoseOverride() !== null ||
+      playheadNow !== lastPlayheadRef.current;
+
+    let signature = 0;
+    if (!forceEveryFrame) {
+      signature = hashShadowScene(scene, shadowCamera.layers.mask, 2166136261 >>> 0);
+      signature = hashFloat(signature, safeBlur);
+      signature = hashFloat(signature, shadowCamera.near);
+      signature = hashFloat(signature, shadowCamera.far);
+      signature = hashFloat(signature, shadowCamera.left);
+      signature = hashFloat(signature, shadowCamera.right);
+      if (hasBakedRef.current && !dirtyRef.current && signature === lastSignatureRef.current) {
+        // 完全静止：直接复用已烘好的 RenderTarget，本帧零离屏深度渲染、零模糊 Pass
+        return;
+      }
+    }
+
+    const prevRenderTarget = gl.getRenderTarget();
+    const prevBackground = scene.background;
+    const prevOverrideMaterial = scene.overrideMaterial;
+    const prevGroupVisible = group.visible;
+    const prevAutoClear = gl.autoClear;
+    const prevShadowAutoUpdate = gl.shadowMap.autoUpdate;
+    const prevClearAlpha = gl.getClearAlpha();
+    gl.getClearColor(prevClearColor);
+    const glContext = gl.getContext();
+    const prevColorMask = glContext.getParameter(glContext.COLOR_WRITEMASK) as [boolean, boolean, boolean, boolean];
+    const prevDepthMask = glContext.getParameter(glContext.DEPTH_WRITEMASK) as boolean;
+
+    // 不依赖 gl.autoClear（EffectComposer 会将其置 false），逐目标显式清屏；放开 color/depth 写掩码确保可清
+    const clearOffscreenTarget = (target: THREE.WebGLRenderTarget, clearDepth: boolean) => {
+      gl.setRenderTarget(target);
+      gl.state.buffers.color.setMask(true);
+      if (clearDepth) gl.state.buffers.depth.setMask(true);
+      gl.clear(true, clearDepth, false);
+    };
+
+    const blurShadows = (b: number) => {
+      resources.blurPlane.visible = true;
+      resources.blurPlane.material = resources.horizontalBlurMaterial;
+      resources.horizontalBlurMaterial.uniforms.tDiffuse.value = resources.renderTarget.texture;
+      resources.horizontalBlurMaterial.uniforms.h.value = b * (1 / 256);
+      clearOffscreenTarget(resources.renderTargetBlur, false);
+      gl.render(resources.blurPlane, shadowCamera);
+      resources.blurPlane.material = resources.verticalBlurMaterial;
+      resources.verticalBlurMaterial.uniforms.tDiffuse.value = resources.renderTargetBlur.texture;
+      resources.verticalBlurMaterial.uniforms.v.value = b * (1 / 256);
+      clearOffscreenTarget(resources.renderTarget, false);
+      gl.render(resources.blurPlane, shadowCamera);
+      resources.blurPlane.visible = false;
+    };
+
+    try {
+      group.visible = false;
+      scene.background = null;
+      scene.overrideMaterial = resources.depthMaterial;
+      gl.autoClear = false;
+      gl.shadowMap.autoUpdate = false;
+      gl.setClearColor(0x000000, 0);
+
+      // 每次重烘仍完整清颜色与深度再渲：彻底清掉上一帧/上一款样机残留，模糊也只在本次干净图上进行
+      clearOffscreenTarget(resources.renderTarget, true);
+      gl.render(scene, shadowCamera);
+      blurShadows(safeBlur);
+      blurShadows(safeBlur * 0.4);
+
+      hasBakedRef.current = true;
+      dirtyRef.current = false;
+      lastPlayheadRef.current = playheadNow;
+      if (!forceEveryFrame) lastSignatureRef.current = signature;
+    } finally {
+      resources.blurPlane.visible = false;
+      group.visible = prevGroupVisible;
+      scene.overrideMaterial = prevOverrideMaterial;
+      scene.background = prevBackground;
+      gl.setClearColor(prevClearColor, prevClearAlpha);
+      gl.autoClear = prevAutoClear;
+      gl.shadowMap.autoUpdate = prevShadowAutoUpdate;
+      // setMask 同步 three 状态缓存，原生写掩码兜底精确还原四通道与锁定场景
+      gl.state.buffers.color.setMask(prevColorMask[0]);
+      gl.state.buffers.depth.setMask(prevDepthMask);
+      glContext.colorMask(prevColorMask[0], prevColorMask[1], prevColorMask[2], prevColorMask[3]);
+      glContext.depthMask(prevDepthMask);
+      gl.setRenderTarget(prevRenderTarget);
+    }
+  });
+
+  return (
+    <group ref={groupRef} position={position} rotation-x={Math.PI / 2}>
+      <mesh ref={meshRef} geometry={resources.planeGeometry} scale={[1, -1, 1]} rotation={[-Math.PI / 2, 0, 0]}>
+        <primitive object={resources.planeMaterial} attach="material" />
+      </mesh>
+      <orthographicCamera ref={shadowCameraRef} args={[-width / 2, width / 2, height / 2, -height / 2, near, far]} />
+    </group>
+  );
 }
 
 /** 接触阴影包装：统一放在 layer 1（主相机可见），避免进入镜面反射相机与其它阴影相机造成重影 */
@@ -53,26 +483,18 @@ function ContactShadowPlane({
   blur: number;
   resolution: number;
 }) {
-  const groupRef = useRef<THREE.Group>(null);
-
-  useLayoutEffect(() => {
-    groupRef.current?.traverse((o) => o.layers.set(STAGE_LAYER_UI));
-  }, []);
-
   return (
-    <group ref={groupRef}>
-      <ContactShadows
-        position={[0, floorY + 0.02, 0]}
-        opacity={clamp01(opacity, 0.55)}
-        blur={Number.isFinite(blur) ? Math.max(0.1, blur) : 2.6}
-        scale={170}
-        far={34}
-        near={0}
-        resolution={resolution}
-        color="#000000"
-        frames={Infinity}
-      />
-    </group>
+    <ManagedContactShadows
+      position={[0, floorY + 0.02, 0]}
+      opacity={opacity}
+      blur={blur}
+      scale={170}
+      far={34}
+      near={0}
+      resolution={resolution}
+      color="#000000"
+      layer={STAGE_LAYER_UI}
+    />
   );
 }
 
@@ -114,6 +536,233 @@ function patchReflectorShader(mat: THREE.MeshStandardMaterial) {
   mat.needsUpdate = true;
 }
 
+/**
+ * 自管理镜面反射材质（复用 drei ReflectorMaterialClass 与 BlurPass，替换缺少资源释放的 drei JSX 组件）：
+ * - drei `<MeshReflectorMaterial>` 每次挂载创建 fbo1(HalfFloat+DepthTexture)、fbo2(HalfFloat)、BlurPass 两张
+ *   HalfFloat FBO（1024² 下合计约 50MB 显存）却从不 dispose：切换 floor=preset/reflective/clay 反复挂载即
+ *   线性泄漏显存 → 长会话 GPU OOM / 上下文丢失 / 全窗口合成器黑闪；
+ * - FBO 与材质在卸载或 FBO 尺寸参数变化时完整 dispose（含 depthTexture、BlurPass 两张 RT、卷积材质与几何体）；
+ * - useFrame 用 try/finally 恢复 parent.visible、gl.xr.enabled、shadowMap.autoUpdate 与 renderTarget，绝不残留隐藏物体；
+ * - 反射相机 layers 保持默认 layer 0（看不到背景球层 2 与选中角标层 3），与既有视觉契约一致。
+ */
+function ManagedReflectorMaterial({
+  meshRef,
+  resolution = 1024,
+  blur = MIRROR_BLUR,
+  mixBlur = 1,
+  mixStrength = 1,
+  mirror = 0.5,
+  roughness = 0.3,
+  metalness = 0,
+  color,
+  depthScale = 0,
+  minDepthThreshold = 1,
+  maxDepthThreshold = 1,
+}: {
+  meshRef: RefObject<THREE.Mesh | null>;
+  resolution?: number;
+  blur?: [number, number];
+  mixBlur?: number;
+  mixStrength?: number;
+  mirror?: number;
+  roughness?: number;
+  metalness?: number;
+  color: string;
+  depthScale?: number;
+  minDepthThreshold?: number;
+  maxDepthThreshold?: number;
+}) {
+  const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
+  const camera = useThree((s) => s.camera);
+
+  const blurX = Number.isFinite(blur[0]) ? blur[0] : 170;
+  const blurY = Number.isFinite(blur[1]) ? blur[1] : 170;
+  const hasBlur = blurX + blurY > 0;
+  const safeResolution = Number.isFinite(resolution) ? Math.max(64, Math.round(resolution)) : 1024;
+
+  const resources = useMemo(() => {
+    const parameters = {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      type: THREE.HalfFloatType,
+    };
+    const fbo1 = new THREE.WebGLRenderTarget(safeResolution, safeResolution, parameters);
+    fbo1.depthBuffer = true;
+    fbo1.depthTexture = new THREE.DepthTexture(safeResolution, safeResolution);
+    fbo1.depthTexture.format = THREE.DepthFormat;
+    fbo1.depthTexture.type = THREE.UnsignedShortType;
+
+    const fbo2 = new THREE.WebGLRenderTarget(safeResolution, safeResolution, parameters);
+    const blurpass = new BlurPass({
+      gl,
+      resolution: safeResolution,
+      width: blurX,
+      height: blurY,
+      minDepthThreshold,
+      maxDepthThreshold,
+      depthScale,
+      depthToBlurRatioBias: 0.25,
+    });
+
+    const textureMatrix = new THREE.Matrix4();
+    const material = new ReflectorMaterialClass({
+      roughness,
+      metalness,
+      color,
+      mirror,
+      mixBlur,
+      mixStrength,
+      hasBlur,
+      textureMatrix,
+      tDiffuse: fbo1.texture,
+      tDepth: fbo1.depthTexture,
+      tDiffuseBlur: fbo2.texture,
+      minDepthThreshold,
+      maxDepthThreshold,
+      depthScale,
+      depthToBlurRatioBias: 0.25,
+      distortion: 1,
+      mixContrast: 1,
+    });
+    material.defines = hasBlur ? { USE_BLUR: '' } : {};
+    patchReflectorShader(material);
+
+    return {
+      fbo1,
+      fbo2,
+      blurpass,
+      material,
+      textureMatrix,
+      virtualCamera: new THREE.PerspectiveCamera(),
+      reflectorPlane: new THREE.Plane(),
+      normal: new THREE.Vector3(),
+      reflectorWorldPosition: new THREE.Vector3(),
+      cameraWorldPosition: new THREE.Vector3(),
+      rotationMatrix: new THREE.Matrix4(),
+      lookAtPosition: new THREE.Vector3(0, 0, -1),
+      clipPlane: new THREE.Vector4(),
+      view: new THREE.Vector3(),
+      target: new THREE.Vector3(),
+      q: new THREE.Vector4(),
+    };
+    // 滑杆参数（mirror / mixBlur / mixStrength / roughness / color）走下方原地 uniform 更新，不重建 FBO
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gl, safeResolution, blurX, blurY, minDepthThreshold, maxDepthThreshold, depthScale]);
+
+  useEffect(() => {
+    return () => {
+      const { material, fbo1, fbo2, blurpass } = resources;
+      material.dispose();
+      fbo1.depthTexture?.dispose();
+      fbo1.dispose();
+      fbo2.dispose();
+      blurpass.renderTargetA.dispose();
+      blurpass.renderTargetB.dispose();
+      blurpass.convolutionMaterial.dispose();
+      blurpass.screen.geometry.dispose();
+    };
+  }, [resources]);
+
+  useLayoutEffect(() => {
+    const { material } = resources;
+    material.mirror = mirror;
+    material.mixStrength = mixStrength;
+    material.mixBlur = mixBlur;
+    material.roughness = roughness;
+    material.metalness = metalness;
+    material.color.set(color);
+  }, [resources, mirror, mixStrength, mixBlur, roughness, metalness, color]);
+
+  useFrame(() => {
+    const parent = meshRef.current;
+    if (!parent || isStageContextLost(gl)) return;
+
+    const {
+      fbo1,
+      fbo2,
+      blurpass,
+      textureMatrix,
+      virtualCamera,
+      reflectorPlane,
+      normal,
+      reflectorWorldPosition,
+      cameraWorldPosition,
+      rotationMatrix,
+      lookAtPosition,
+      clipPlane,
+      view,
+      target,
+      q,
+    } = resources;
+
+    // 与 drei MeshReflectorMaterial.beforeRender 完全一致的投影与斜裁剪平面计算
+    reflectorWorldPosition.setFromMatrixPosition(parent.matrixWorld);
+    cameraWorldPosition.setFromMatrixPosition(camera.matrixWorld);
+    rotationMatrix.extractRotation(parent.matrixWorld);
+    normal.set(0, 0, 1);
+    normal.applyMatrix4(rotationMatrix);
+    view.subVectors(reflectorWorldPosition, cameraWorldPosition);
+    if (view.dot(normal) <= 0) {
+      view.reflect(normal).negate();
+      view.add(reflectorWorldPosition);
+      rotationMatrix.extractRotation(camera.matrixWorld);
+      lookAtPosition.set(0, 0, -1);
+      lookAtPosition.applyMatrix4(rotationMatrix);
+      lookAtPosition.add(cameraWorldPosition);
+      target.subVectors(reflectorWorldPosition, lookAtPosition);
+      target.reflect(normal).negate();
+      target.add(reflectorWorldPosition);
+      virtualCamera.position.copy(view);
+      virtualCamera.up.set(0, 1, 0);
+      virtualCamera.up.applyMatrix4(rotationMatrix);
+      virtualCamera.up.reflect(normal);
+      virtualCamera.lookAt(target);
+      virtualCamera.far = camera.far;
+      virtualCamera.updateMatrixWorld();
+      virtualCamera.projectionMatrix.copy(camera.projectionMatrix);
+      textureMatrix.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+      textureMatrix.multiply(virtualCamera.projectionMatrix);
+      textureMatrix.multiply(virtualCamera.matrixWorldInverse);
+      textureMatrix.multiply(parent.matrixWorld);
+      reflectorPlane.setFromNormalAndCoplanarPoint(normal, reflectorWorldPosition);
+      reflectorPlane.applyMatrix4(virtualCamera.matrixWorldInverse);
+      clipPlane.set(reflectorPlane.normal.x, reflectorPlane.normal.y, reflectorPlane.normal.z, reflectorPlane.constant);
+      const projectionMatrix = virtualCamera.projectionMatrix;
+      q.x = (Math.sign(clipPlane.x) + projectionMatrix.elements[8]) / projectionMatrix.elements[0];
+      q.y = (Math.sign(clipPlane.y) + projectionMatrix.elements[9]) / projectionMatrix.elements[5];
+      q.z = -1.0;
+      q.w = (1.0 + projectionMatrix.elements[10]) / projectionMatrix.elements[14];
+      clipPlane.multiplyScalar(2.0 / clipPlane.dot(q));
+      projectionMatrix.elements[2] = clipPlane.x;
+      projectionMatrix.elements[6] = clipPlane.y;
+      projectionMatrix.elements[10] = clipPlane.z + 1.0;
+      projectionMatrix.elements[14] = clipPlane.w;
+    }
+
+    const currentXrEnabled = gl.xr.enabled;
+    const currentShadowAutoUpdate = gl.shadowMap.autoUpdate;
+    const prevRenderTarget = gl.getRenderTarget();
+    try {
+      parent.visible = false;
+      gl.xr.enabled = false;
+      gl.shadowMap.autoUpdate = false;
+      gl.setRenderTarget(fbo1);
+      gl.state.buffers.depth.setMask(true);
+      if (!gl.autoClear) gl.clear();
+      gl.render(scene, virtualCamera);
+      if (hasBlur) blurpass.render(gl, fbo1, fbo2);
+    } finally {
+      gl.xr.enabled = currentXrEnabled;
+      gl.shadowMap.autoUpdate = currentShadowAutoUpdate;
+      parent.visible = true;
+      gl.setRenderTarget(prevRenderTarget);
+    }
+  });
+
+  return <primitive object={resources.material} attach="material" />;
+}
+
 export function StageRig() {
   const environment = useSceneStore((s) => s.environment);
   const backdrop = useSceneStore((s) => s.backdrop);
@@ -145,16 +794,16 @@ export function StageRig() {
   }, [backdrop.mode, backdrop.imageAssetId, assets]);
 
   const [bgTexture, setBgTexture] = useState<THREE.Texture | null>(null);
+  const bgTexRef = useRef<THREE.Texture | null>(null);
   useEffect(() => {
-    if (!imageAsset) {
-      setBgTexture((prev) => {
-        prev?.dispose();
-        return null;
-      });
-      return;
-    }
     let cancelled = false;
-    let loaded: THREE.Texture | null = null;
+    // 切换图片前先释放本 effect 拥有的上一张贴图并清空引用，不在 setState updater 内做副作用，
+    // 也避免新图加载期间继续拿已 dispose 的旧贴图当背景
+    bgTexRef.current?.dispose();
+    bgTexRef.current = null;
+    setBgTexture(null);
+    if (!imageAsset) return;
+
     const loader = new THREE.TextureLoader();
     loader.load(
       imageAsset.url,
@@ -169,7 +818,7 @@ export function StageRig() {
         tex.minFilter = THREE.LinearFilter;
         tex.magFilter = THREE.LinearFilter;
         tex.generateMipmaps = false;
-        loaded = tex;
+        bgTexRef.current = tex;
         setBgTexture(tex);
       },
       undefined,
@@ -179,7 +828,8 @@ export function StageRig() {
     );
     return () => {
       cancelled = true;
-      loaded?.dispose();
+      bgTexRef.current?.dispose();
+      bgTexRef.current = null;
     };
   }, [imageAsset]);
 
@@ -206,23 +856,34 @@ export function StageRig() {
     mirrorBgColor.set(backdrop.color);
   }
 
-  const useReflectiveMirrorBg = domeMode !== null && stage.floor === 'reflective' && !transparent;
-  const desiredSceneBg = useReflectiveMirrorBg ? mirrorBgColor : null;
+  // scene.background 绝不放 Texture：Texture 会让 WebGLBackground 的内置 boxMesh（renderOrder=0、depthTest=false）
+  // 晚于背景穹顶（renderOrder=-1000）绘制并盖掉环境背景/背景球。
+  // 非透明态统一给不透明的当前底色 Color 作为兜底下衬（不生成 boxMesh，ContactShadows 离屏渲染会自行置 null 并在 finally 还原），
+  // 再由 EnvBackgroundDome / BackdropDome 完整盖满：即使 PMREM 重烘焙或切换间隙某帧穹顶未就绪，也只显示匹配底色而绝不漏透明黑帧。
+  // 透明态（预览透明或支持透明格式的导出）仍保持 null + clearAlpha=0，严格保留透明导出 alpha 通道。
+  const envMirrorBgColor = useMemo(() => {
+    const cyc = HDRI_CYC[environment.preset] ?? HDRI_CYC['studio-soft'];
+    return new THREE.Color(cyc.horizon);
+  }, [environment.preset]);
+  const desiredSceneBg = transparent
+    ? null
+    : envAsBackground
+      ? envMirrorBgColor
+      : mirrorBgColor;
   const desiredBgRef = useRef<THREE.Color | null>(null);
   desiredBgRef.current = desiredSceneBg;
-  const envAsBgRef = useRef(envAsBackground);
-  envAsBgRef.current = envAsBackground;
 
   useLayoutEffect(() => {
     // clearAlpha 必须为 0：保证 ContactShadows 离屏渲染的非几何区域 alpha 为 0
     gl.setClearColor(0x000000, 0);
     gl.setClearAlpha(0);
-    if (!envAsBackground) scene.background = desiredBgRef.current;
+    // 在子组件 <Environment> 布局副作用之后统一覆写，杜绝其 background cleanup 把旧背景还回来
+    scene.background = desiredBgRef.current;
   }, [scene, gl, envAsBackground, desiredSceneBg, domeMode, transparent, stage.floor]);
 
   useFrame(() => {
-    // 防止 <Environment background> 切换时其 cleanup 把旧 scene.background 还回来造成残留
-    if (!envAsBgRef.current && scene.background !== desiredBgRef.current) {
+    // 每帧收敛到当前裁决值：drei ContactShadows 或 Environment 副作用残留都不会污染主画面背景
+    if (scene.background !== desiredBgRef.current) {
       scene.background = desiredBgRef.current;
     }
     if (gl.getClearAlpha() !== 0) gl.setClearAlpha(0);
@@ -305,30 +966,10 @@ export function StageRig() {
   const clayGeometry = useMemo(() => new THREE.CircleGeometry(CLAY_RADIUS, 96), []);
   useEffect(() => () => clayGeometry.dispose(), [clayGeometry]);
 
-  // ── 镜面地面材质：FBO 相关 props 全部常量，仅原地改 uniforms，杜绝滑杆拖动泄漏 RT ──
-  const reflectorMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
-  const handleReflectorRef = useCallback((mat: THREE.MeshStandardMaterial | null) => {
-    if (mat) patchReflectorShader(mat);
-    reflectorMatRef.current = mat;
-  }, []);
-
+  // ── 镜面地面材质：FBO 与材质由 ManagedReflectorMaterial 持有并完整释放，滑杆仅原地改 uniforms ──
+  const reflectiveMeshRef = useRef<THREE.Mesh>(null);
   const reflStrength = clamp01(stage.reflectionStrength, 0.35);
   const reflRough = clamp01(stage.reflectionRoughness, 0.35);
-
-  useLayoutEffect(() => {
-    const mat = reflectorMatRef.current;
-    if (!mat) return;
-    const impl = mat as unknown as {
-      mirror: number;
-      mixBlur: number;
-      mixStrength: number;
-    };
-    impl.mirror = Math.min(1, reflStrength * 1.3);
-    impl.mixStrength = 1;
-    impl.mixBlur = 0.6 + reflRough * 1.2;
-    mat.roughness = Math.max(0.04, reflRough * 0.85);
-    mat.color.set(stage.floorColor);
-  }, [reflStrength, reflRough, stage.floorColor, stage.floor]);
 
   const lightScale = Number.isFinite(environment.intensity) ? Math.max(0, environment.intensity) : 1;
   const keyShadowEnabled = quality !== 'draft' && direct.castKeyShadow;
@@ -342,6 +983,7 @@ export function StageRig() {
         background={envAsBackground}
         backgroundBlur={environment.backgroundBlur}
         resolution={envResolution}
+        layer={STAGE_LAYER_BACKDROP}
       />
 
       <group ref={lightsRef} name="studio-direct-lights">
@@ -406,20 +1048,21 @@ export function StageRig() {
       {stage.floor === 'reflective' && showSolidFloor && (
         <group name="stage-floor-reflective">
           <mesh
+            ref={reflectiveMeshRef}
             rotation={[-Math.PI / 2, 0, 0]}
             position={[0, floorY, 0]}
             receiveShadow
             raycast={() => null}
           >
             <planeGeometry args={[900, 900]} />
-            <MeshReflectorMaterial
-              ref={handleReflectorRef}
+            <ManagedReflectorMaterial
+              meshRef={reflectiveMeshRef}
               resolution={1024}
               blur={MIRROR_BLUR}
-              mixBlur={1}
+              mixBlur={0.6 + reflRough * 1.2}
               mixStrength={1}
-              mirror={0.5}
-              roughness={0.3}
+              mirror={Math.min(1, reflStrength * 1.3)}
+              roughness={Math.max(0.04, reflRough * 0.85)}
               metalness={0}
               color={stage.floorColor}
               depthScale={0}

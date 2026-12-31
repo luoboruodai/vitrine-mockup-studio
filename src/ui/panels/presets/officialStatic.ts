@@ -1,9 +1,11 @@
 /**
- * S11 `ui-panels` — 内置官方静态预设（4 套）
+ * S11 `ui-panels` — 内置官方静态预设（4 套经典 + 6 套商业场景 + 4 套 Chrome 参考场景）
  */
 
 import type { ScenePreset } from '@/types/scene';
 import { baseSnapshot, emptySlot } from './presetBase';
+import { STUDIO_SCENE_PRESETS } from './studioScenes';
+import { CHROME_SCENE_PRESETS } from './chromeScenes';
 
 export const OFFICIAL_STATIC_PRESETS: ScenePreset[] = [
   {
@@ -511,5 +513,7 @@ export const OFFICIAL_STATIC_PRESETS: ScenePreset[] = [
       },
       aspect: "3:4"
     }
-  }
+  },
+  ...STUDIO_SCENE_PRESETS,
+  ...CHROME_SCENE_PRESETS,
 ];

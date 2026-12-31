@@ -4,6 +4,7 @@
  */
 
 import { useEffect, useMemo, type DependencyList } from 'react';
+import type * as THREE from 'three';
 
 export interface DisposableResource {
   dispose(): void;
@@ -22,6 +23,22 @@ export function useDisposable<T extends DisposableResource | null>(
     [value],
   );
   return value;
+}
+
+/** 部件列表几何体生命周期：纯构建器每次返回新 BufferGeometry，卸载/参数变化时统一 dispose */
+export function useModelParts<T extends { geometry: THREE.BufferGeometry }>(
+  factory: () => T[],
+  deps: DependencyList,
+): T[] {
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const parts = useMemo(factory, deps);
+  useEffect(
+    () => () => {
+      for (const p of parts) p.geometry.dispose();
+    },
+    [parts],
+  );
+  return parts;
 }
 
 export function useDisposableList<T extends DisposableResource>(

@@ -106,8 +106,9 @@ export function ObjectTab(): React.JSX.Element {
 
   if (!def) {
     return (
-      <div className="af-empty" style={{ padding: 20 }}>
-        模型「{object.modelId}」尚未在注册表中就绪
+      <div className="af-empty af-empty--row" role="status">
+        <Box size={14} aria-hidden="true" className="af-empty__icon" />
+        <span className="af-empty__text">未找到模型「{object.modelId}」</span>
       </div>
     );
   }
@@ -179,8 +180,9 @@ export function ObjectTab(): React.JSX.Element {
       {/* 媒体槽位 */}
       <Section title={`媒体槽位 (${def.slots.length})`} defaultOpen>
         {def.slots.length === 0 ? (
-          <div className="af-empty" style={{ padding: '12px 8px' }}>
-            场景装置类模型无贴图槽位
+          <div className="af-empty af-empty--row">
+            <Box size={13} aria-hidden="true" className="af-empty__icon" />
+            <span className="af-empty__text">此模型无贴图槽位</span>
           </div>
         ) : (
           def.slots.map((spec) => (

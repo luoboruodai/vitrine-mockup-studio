@@ -673,8 +673,8 @@ export function SceneBackdropSection(): React.JSX.Element {
         {backdrop.mode === 'image' && (
           <>
             {imageAssets.length === 0 ? (
-              <div className="af-empty" style={{ padding: '8px 4px' }}>
-                素材库里还没有图片
+              <div className="af-empty af-empty--row">
+                <span className="af-empty__text">素材库暂无图片</span>
               </div>
             ) : (
               <div className="af-grid-3" style={{ gap: 4 }}>
@@ -718,7 +718,7 @@ export function SceneBackdropSection(): React.JSX.Element {
 
         {backdrop.mode === 'transparent' && (
           <div style={{ fontSize: 'var(--af-text-xs)', color: 'var(--af-text-dim)', lineHeight: 1.5 }}>
-            导出 PNG / WebP / 透明 WebM 可保留透明底
+            仅 PNG / WebP / 透明 WebM 保留透明
           </div>
         )}
 

@@ -147,3 +147,39 @@ export function getFrameWoodTexture(kind: 'oak' | 'walnut'): THREE.Texture {
     return tex;
   });
 }
+
+/** 棉绳提手螺旋绞合纹理法线（配合 TubeGeometry UV：u 沿绳长、v 环绕截面） */
+export function getRopeTwistNormalTexture(): THREE.Texture {
+  return cached('shopping-bag-rope-twist-normal', () => {
+    const w = 256;
+    const h = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const img = ctx.createImageData(w, h);
+      for (let y = 0; y < h; y++) {
+        const v = y / h;
+        for (let x = 0; x < w; x++) {
+          const u = x / w;
+          // 三股绞绳：螺旋相位 + 股间细纤维纹
+          const strand = Math.abs(Math.sin(Math.PI * (u * 64 + v * 3)));
+          const fiber = 0.5 + 0.5 * Math.sin((u * 256 + v * 96) * Math.PI * 2);
+          const height = 0.2 + 0.72 * strand + 0.08 * fiber;
+          const val = Math.max(0, Math.min(255, Math.round(height * 255)));
+          const idx = (y * w + x) * 4;
+          img.data[idx] = val;
+          img.data[idx + 1] = val;
+          img.data[idx + 2] = val;
+          img.data[idx + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+    }
+    const tex = heightToNormalTexture(canvas, 2.8);
+    tex.repeat.set(1, 1);
+    tex.needsUpdate = true;
+    return tex;
+  });
+}

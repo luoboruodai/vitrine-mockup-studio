@@ -1,17 +1,17 @@
 /**
- * S11 `ui-panels` — 左侧栏「预设」页：官方预设（静态/动态）+ 用户预设（localStorage 持久化 / 真实画布缩略图）
+ * S11 `ui-panels` — 左侧栏「预设」页：我的预设 + 静态场景 / 动态运镜（本机持久化 + 画布缩略图）
  */
 
 import { useEffect, useRef, useState } from 'react';
 import type React from 'react';
-import { BookmarkPlus, Check, Film, Image as ImageIcon, Trash, X } from 'lucide-react';
+import { Bookmark, BookmarkPlus, Check, Film, Image as ImageIcon, Trash, X } from 'lucide-react';
 import type { ScenePreset, SceneSnapshot } from '@/types/scene';
 import { useSceneStore } from '@/store/sceneStore';
 import { getActiveCanvas } from '@/three/stage';
-import { IconButton, Section } from '@/ui/kit';
+import { Button, IconButton, Section } from '@/ui/kit';
 import { useOfficialPresets } from '../hooks';
 
-/** 用户预设持久化键（仅存非官方预设，不影响 .vitrine.json version: 1 契约） */
+/** 用户预设持久化键（仅存用户自存预设，不影响 .vitrine.json version: 1 契约） */
 export const USER_PRESETS_STORAGE_KEY = 'vitrine:user-presets:v1';
 
 function isImageThumb(thumb: string): boolean {
@@ -193,7 +193,7 @@ function PresetCard({
 }
 
 export function PresetsTab(): React.JSX.Element {
-  const { presets: official, loading } = useOfficialPresets();
+  const { presets: scenePresets, loading } = useOfficialPresets();
   const userPresets = useSceneStore((s) => s.userPresets);
   const backdrop = useSceneStore((s) => s.backdrop);
   const projectName = useSceneStore((s) => s.projectName);
@@ -207,7 +207,7 @@ export function PresetsTab(): React.JSX.Element {
   const [draftName, setDraftName] = useState('');
   const storageWarnedRef = useRef(false);
 
-  // 挂载时从 localStorage 水合用户预设（与内存中尚未落盘的非官方预设合并去重）
+  // 挂载时从 localStorage 读取用户预设（与内存中尚未落盘的用户预设合并去重）
   useEffect(() => {
     const stored = readStoredUserPresets();
     const inMemory = useSceneStore.getState().userPresets.filter((p) => !p.official);
@@ -236,8 +236,8 @@ export function PresetsTab(): React.JSX.Element {
     }
   }, [hydrated, userPresets, toast]);
 
-  const staticPresets = official.filter((p) => p.category === 'static');
-  const animatedPresets = official.filter((p) => p.category === 'animated');
+  const staticPresets = scenePresets.filter((p) => p.category === 'static');
+  const animatedPresets = scenePresets.filter((p) => p.category === 'animated');
 
   const handleApply = (p: ScenePreset) => {
     applyPreset(p);
@@ -258,13 +258,18 @@ export function PresetsTab(): React.JSX.Element {
     return 'var(--af-surface-2)';
   };
 
+  const startSave = () => {
+    setDraftName(`${projectName} 预设`);
+    setSaving(true);
+  };
+
   const commitSave = () => {
     const name = draftName.trim() || `${projectName} 预设`;
     const thumb = captureStageThumbnail() ?? fallbackBackdropThumb();
     saveCurrentAsPreset(name, thumb);
     setDraftName('');
     setSaving(false);
-    toast(`已保存预设「${name}」到本机`, 'success');
+    toast(`已保存预设「${name}」`, 'success');
   };
 
   return (
@@ -274,13 +279,7 @@ export function PresetsTab(): React.JSX.Element {
         defaultOpen
         right={
           !saving ? (
-            <IconButton
-              title="保存当前为预设"
-              onClick={() => {
-                setDraftName(`${projectName} 预设`);
-                setSaving(true);
-              }}
-            >
+            <IconButton title="保存当前为预设" onClick={startSave}>
               <BookmarkPlus size={14} />
             </IconButton>
           ) : undefined
@@ -310,19 +309,13 @@ export function PresetsTab(): React.JSX.Element {
           </div>
         )}
         {userPresets.length === 0 ? (
-          <div className="af-empty" style={{ padding: '16px 8px' }}>
-            <div style={{ marginBottom: 8 }}>调好场景后，保存为自己的预设（自动保存在本机）</div>
+          <div className="af-empty af-empty--row" role="status">
+            <Bookmark size={14} aria-hidden="true" className="af-empty__icon" />
+            <span className="af-empty__text">暂无已存预设</span>
             {!saving && (
-              <button
-                type="button"
-                className="af-btn af-btn--ghost af-btn--sm"
-                onClick={() => {
-                  setDraftName(`${projectName} 预设`);
-                  setSaving(true);
-                }}
-              >
-                保存当前为预设
-              </button>
+              <Button size="sm" variant="ghost" className="af-empty__action" onClick={startSave}>
+                保存当前
+              </Button>
             )}
           </div>
         ) : (
@@ -342,11 +335,21 @@ export function PresetsTab(): React.JSX.Element {
         )}
       </Section>
 
-      <Section title={`官方 · 静态场景 (${staticPresets.length})`} defaultOpen>
-        {loading && official.length === 0 ? (
-          <div className="af-empty">正在载入预设…</div>
+      <Section title={`静态场景 (${staticPresets.length})`} defaultOpen>
+        {loading && scenePresets.length === 0 ? (
+          <div className="af-empty af-empty--row">
+            <span className="af-empty__text">载入中…</span>
+          </div>
         ) : staticPresets.length === 0 ? (
-          <div className="af-empty">暂无静态预设</div>
+          <div className="af-empty af-empty--row" role="status">
+            <ImageIcon size={14} aria-hidden="true" className="af-empty__icon" />
+            <span className="af-empty__text">暂无静态预设</span>
+            {!saving && (
+              <Button size="sm" variant="ghost" className="af-empty__action" onClick={startSave}>
+                保存当前
+              </Button>
+            )}
+          </div>
         ) : (
           <div className="af-grid-2">
             {staticPresets.map((p) => (
@@ -356,9 +359,21 @@ export function PresetsTab(): React.JSX.Element {
         )}
       </Section>
 
-      <Section title={`官方 · 动态运镜 (${animatedPresets.length})`} defaultOpen>
-        {animatedPresets.length === 0 ? (
-          <div className="af-empty">暂无动态预设</div>
+      <Section title={`动态运镜 (${animatedPresets.length})`} defaultOpen>
+        {loading && scenePresets.length === 0 ? (
+          <div className="af-empty af-empty--row">
+            <span className="af-empty__text">载入中…</span>
+          </div>
+        ) : animatedPresets.length === 0 ? (
+          <div className="af-empty af-empty--row" role="status">
+            <Film size={14} aria-hidden="true" className="af-empty__icon" />
+            <span className="af-empty__text">暂无动态预设</span>
+            {!saving && (
+              <Button size="sm" variant="ghost" className="af-empty__action" onClick={startSave}>
+                保存当前
+              </Button>
+            )}
+          </div>
         ) : (
           <div className="af-grid-2">
             {animatedPresets.map((p) => (

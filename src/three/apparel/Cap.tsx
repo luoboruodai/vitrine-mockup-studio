@@ -7,8 +7,18 @@
 
 import * as THREE from 'three';
 import type { ModelDefinition, ModelRenderProps } from '@/types/scene';
-import { cavityMaterial, presetMaterial, printDecalMaterial } from './materials';
-import { brimStitchBumpTexture, fabricBumpTexture, scaleUVs, stitchDashTexture } from './textures';
+import { subRectUV } from '@/three/materials';
+import {
+  brimStitchMaterial,
+  cavityMaterial,
+  CAP_TWILL_REPEAT,
+  embroideryMaterial,
+  presetMaterial,
+  printDecalMaterial,
+  tuneFabric,
+  twillMaterial,
+} from './materials';
+import { scaleUVs, stitchDashTexture } from './textures';
 import {
   buildParametricSurface,
   clamp,
@@ -92,6 +102,8 @@ function CapComponent({ params, slots }: ModelRenderProps) {
   const brimColor = strParam(params, 'brimColor', '#22232a');
   const stitchColor = strParam(params, 'stitchColor', '#d8d2c4');
   const brimCurve = clamp(numParam(params, 'brimCurve', 0.45), 0, 1);
+  const twillRelief = clamp(numParam(params, 'twillRelief', 0.7), 0, 1.4);
+  const stitchSheen = clamp(numParam(params, 'stitchSheen', 0.85), 0, 1);
 
   const frontTex = slotTexture(slots, 'frontPanel');
   const tagTex = slotTexture(slots, 'sideTag');
@@ -263,34 +275,74 @@ function CapComponent({ params, slots }: ModelRenderProps) {
 
   const mats = useDisposable(
     () => {
-      const twill = presetMaterial('fabric', { color: capColor, roughness: 0.86, metalness: 0, sheen: 0.22 });
-      twill.bumpMap = fabricBumpTexture();
-      twill.bumpScale = 0.04;
-
+      const twill = twillMaterial(capColor);
+      const button = twillMaterial(capColor, { repeat: [1, 1], normalScale: 0.56 });
       const lining = cavityMaterial(shadeHex(capColor, -0.16), THREE.BackSide);
 
-      const brimTop = presetMaterial('fabric', { color: brimColor, roughness: 0.84, metalness: 0, sheen: 0.2 });
-      brimTop.bumpMap = brimStitchBumpTexture();
-      brimTop.bumpScale = 0.06;
-
-      const brimUnder = presetMaterial('fabric', { color: shadeHex(brimColor, -0.14), roughness: 0.9 });
-      const stitch = new THREE.MeshStandardMaterial({
-        color: stitchColor,
-        roughness: 0.75,
-        metalness: 0,
-        alphaMap: stitchDashTexture(),
-        transparent: true,
-        depthWrite: false,
+      const brimTop = brimStitchMaterial(brimColor);
+      const brimUnder = twillMaterial(shadeHex(brimColor, -0.14), {
+        repeat: [2, 1],
+        roughness: 0.9,
+        normalScale: 0.7,
       });
-      const eyelet = presetMaterial('fabric', { color: stitchColor, roughness: 0.8 });
+      // 包缝压线：3 股捻线法线 + 丝光 sheen，保留虚线 alphaMap 形成真实针距
+      const stitch = embroideryMaterial(stitchColor, 'thread', {
+        repeat: [1, 1],
+        alphaMap: stitchDashTexture(),
+        normalScale: 0.45,
+      });
+      // 透气孔：缎面刺绣线束包裹质感
+      const eyelet = embroideryMaterial(stitchColor, 'embroidery', {
+        repeat: [3, 1],
+        normalScale: 0.5,
+      });
       const metal = presetMaterial('brushed-metal', { color: '#c2bcb0', roughness: 0.3, metalness: 0.92 });
       const dark = cavityMaterial(shadeHex(capColor, -0.22), THREE.DoubleSide);
-      const frontPrint = printDecalMaterial(frontTex, { roughness: 0.85 });
-      const sidePrint = printDecalMaterial(tagTex, { roughness: 0.8 });
+      const frontUV = subRectUV(
+        CAP_TWILL_REPEAT,
+        -0.68 / (Math.PI * 2),
+        1.36 / (Math.PI * 2),
+        0.16,
+        0.62,
+      );
+      const sideUV = subRectUV(
+        CAP_TWILL_REPEAT,
+        1.5 / (Math.PI * 2),
+        -0.28 / (Math.PI * 2),
+        0.09,
+        0.22,
+      );
+      const frontPrint = printDecalMaterial(frontTex, {
+        roughness: 0.85,
+        fabricKind: 'twill',
+        fabricRepeat: frontUV.repeat,
+        fabricOffset: frontUV.offset,
+        normalScale: 0.21,
+      });
+      const sidePrint = printDecalMaterial(tagTex, {
+        roughness: 0.8,
+        fabricKind: 'twill',
+        fabricRepeat: sideUV.repeat,
+        fabricOffset: sideUV.offset,
+        normalScale: 0.21,
+      });
 
-      const all = [twill, lining, brimTop, brimUnder, stitch, eyelet, metal, dark, frontPrint, sidePrint];
+      const all = [
+        twill,
+        button,
+        lining,
+        brimTop,
+        brimUnder,
+        stitch,
+        eyelet,
+        metal,
+        dark,
+        frontPrint,
+        sidePrint,
+      ];
       return {
         twill,
+        button,
         lining,
         brimTop,
         brimUnder,
@@ -308,11 +360,21 @@ function CapComponent({ params, slots }: ModelRenderProps) {
     [capColor, brimColor, stitchColor, frontTex, tagTex],
   );
 
+  // 斜纹与刺绣/车线参数实时驱动 uniform（不改贴图与几何）
+  tuneFabric(mats.twill, twillRelief, undefined);
+  tuneFabric(mats.button, twillRelief, undefined, 0.8);
+  tuneFabric(mats.brimTop, twillRelief, undefined, 1.2);
+  tuneFabric(mats.brimUnder, twillRelief, undefined, 1);
+  tuneFabric(mats.stitch, 0.45, stitchSheen);
+  tuneFabric(mats.eyelet, 0.5, stitchSheen);
+  tuneFabric(mats.frontPrint, twillRelief, undefined, 0.3);
+  tuneFabric(mats.sidePrint, twillRelief, undefined, 0.3);
+
   return (
     <group position={[0, geo.liftY, 0]}>
       <mesh geometry={geo.crown} material={mats.twill} castShadow receiveShadow />
       <mesh geometry={geo.crown} material={mats.lining} />
-      <mesh geometry={geo.button} material={mats.twill} castShadow />
+      <mesh geometry={geo.button} material={mats.button} castShadow />
       {geo.stitches.map((s, i) => (
         <mesh key={i} geometry={s} material={mats.stitch} />
       ))}
@@ -351,6 +413,8 @@ export const CAP_MODEL: ModelDefinition = {
     { key: 'brimColor', label: '帽檐颜色', type: 'color', default: '#22232a', group: '配色' },
     { key: 'stitchColor', label: '压线颜色', type: 'color', default: '#d8d2c4', group: '配色' },
     { key: 'brimCurve', label: '帽檐弯度', type: 'slider', default: 0.45, min: 0, max: 1, step: 0.01, group: '造型' },
+    { key: 'twillRelief', label: '斜纹凹凸', type: 'slider', default: 0.7, min: 0, max: 1.4, step: 0.05, group: '面料' },
+    { key: 'stitchSheen', label: '刺绣车线光泽', type: 'slider', default: 0.85, min: 0, max: 1, step: 0.05, group: '面料' },
   ],
   Component: CapComponent,
 };

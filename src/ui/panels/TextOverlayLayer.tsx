@@ -211,7 +211,7 @@ async function handleClipboardMediaPaste(files: File[]): Promise<void> {
   // 异步解码期间用户可能已开始导出：导出中只入库，不改场景
   if (useSceneStore.getState().exporting) {
     st.addAssets(ingested);
-    st.toast('导出进行中，剪贴板素材已放入素材库');
+    st.toast('导出中，素材已存入素材库');
     return;
   }
 
@@ -220,7 +220,7 @@ async function handleClipboardMediaPaste(files: File[]): Promise<void> {
 
   if (res.placedCount === 0) {
     st.setUI({ sidebarOpen: true, sidebarTab: 'assets' });
-    st.toast(`剪贴板素材已存入素材库（无可用槽位）${failSuffix}`, failed > 0 ? 'error' : 'info');
+    st.toast(`无可用槽位，素材已入素材库${failSuffix}`, failed > 0 ? 'error' : 'info');
   } else if (res.placedCount === 1) {
     const p = res.placements[0];
     const prefix = res.objectCreated ? '已新建样机并粘贴到' : p.replaced ? '已粘贴替换' : '已粘贴到';
@@ -431,7 +431,7 @@ export function TextOverlayLayer(): React.JSX.Element | null {
             key={t.id}
             className={selected ? 'af-text-layer af-text-layer--selected' : 'af-text-layer'}
             style={layerStyle(t, scale, selected)}
-            title={t.locked ? '文字已锁定' : '拖动调整位置，双击编辑文字'}
+            title={t.locked ? '文字已锁定' : '拖动移动，双击编辑'}
             onPointerDown={(e) => {
               if (t.locked || e.button !== 0) return;
               e.stopPropagation();

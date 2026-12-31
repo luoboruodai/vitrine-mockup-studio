@@ -741,6 +741,35 @@
   margin-top: var(--af-space-3);
 }
 
+/* 环境作背景接管时：外层包裹不破坏相邻 .af-section 的组间距 */
+.af-inspector .af-section + .af-backdrop-group,
+.af-inspector .af-backdrop-group + .af-section {
+  margin-top: var(--af-space-3);
+}
+
+.af-backdrop-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.af-backdrop-group__controls {
+  min-width: 0;
+  transition: opacity var(--af-dur-micro, 120ms) var(--af-ease-out, ease);
+}
+
+.af-backdrop-group--disabled .af-backdrop-group__controls {
+  opacity: 0.42;
+  pointer-events: none;
+  user-select: none;
+}
+
+.af-backdrop-group__note {
+  margin-top: -2px;
+  font-size: var(--af-text-2xs);
+  line-height: var(--af-leading-normal, 1.4);
+  color: var(--af-text-dim);
+}
+
 .af-sidebar .af-section + .af-section {
   margin-top: var(--af-space-2);
 }
@@ -1798,6 +1827,38 @@
   margin-top: var(--af-space-2);
 }
 
+/* 面板内紧凑单行空状态：图标 + 一句事实 + 一个动作（kubai 022 行/卡片级） */
+.af-empty--row {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: var(--af-space-2);
+  min-height: 32px;
+  padding: var(--af-space-1) var(--af-space-2);
+  font-size: var(--af-text-xs);
+  line-height: var(--af-leading-normal);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.af-empty__icon {
+  flex: 0 0 auto;
+  color: var(--af-text-mute);
+}
+
+.af-empty__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.af-empty--row > .af-btn,
+.af-empty--row .af-empty__action {
+  flex: 0 0 auto;
+  margin-top: 0;
+  white-space: nowrap;
+}
+
 .af-dropzone {
   display: flex;
   flex-direction: column;
@@ -1828,6 +1889,36 @@
   border-color: var(--af-accent-line);
   background: var(--af-accent-soft);
   color: var(--af-text);
+}
+
+/* 空素材库唯一导入入口：原生 button 拖放区，图标 + 一句事实，点击即选文件（kubai 022） */
+.af-dropzone--empty {
+  box-sizing: border-box;
+  width: 100%;
+  font-family: inherit;
+  line-height: var(--af-leading-normal, 1.4);
+  cursor: pointer;
+}
+
+.af-dropzone--empty .af-dropzone__icon {
+  color: var(--af-text-mute);
+}
+
+.af-dropzone--empty:hover:not(:disabled),
+.af-dropzone--empty:focus-visible {
+  border-color: var(--af-accent-line);
+  background: rgba(24, 24, 29, 0.6);
+  color: var(--af-text);
+}
+
+.af-dropzone--empty:focus-visible {
+  outline: 2px solid var(--af-accent);
+  outline-offset: -2px;
+}
+
+.af-dropzone--empty:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 
 /* 全窗拖放定位层：透明居中，不遮挡主界面与 3D 画布（外层 .af-dropzone--overlay） */
@@ -2100,4 +2191,293 @@
   line-height: 1.2;
   white-space: nowrap;
   pointer-events: none;
+}
+
+/* ── 环境预设光影缩略图（kubai 033/034：紧凑单行卡、无外框套娃、分层受光与固定选中角标） ── */
+.af-card.af-env-card {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 6px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.af-card.af-env-card.af-card--selected,
+.af-card.af-env-card.af-card--selected:hover {
+  border-color: var(--af-accent);
+  background: var(--af-accent-soft);
+  box-shadow: 0 0 0 1px rgba(216, 255, 74, 0.24);
+}
+
+.af-env-card__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--af-text-xs);
+  line-height: 16px;
+  color: var(--af-text-dim);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.af-card.af-env-card.af-card--selected .af-env-card__label,
+.af-card.af-env-card.af-card--selected:hover .af-env-card__label {
+  color: var(--af-text);
+}
+
+/* 外 R=10 / padding 4 → 内 R=6；内嵌细高光只走 inset 阴影，不叠第二层外边框 */
+.af-env-thumb {
+  position: relative;
+  width: 48px;
+  height: 32px;
+  flex: 0 0 48px;
+  border-radius: var(--af-radius-sm);
+  background-color: #1c1c22;
+  background-repeat: no-repeat;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.12);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* ::before = 受光主球（高光侧 = 主光方向）；::after = 地面接触/投射影（背光侧偏移） */
+.af-env-thumb::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 51%;
+  z-index: 1;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background-color: #cfc9bf;
+}
+
+.af-env-thumb::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 22px;
+  z-index: 0;
+  width: 22px;
+  height: 6px;
+  border-radius: 50%;
+  transform: translateX(-50%);
+  background-image: radial-gradient(closest-side, rgba(20, 16, 12, 0.42) 0%, rgba(20, 16, 12, 0) 100%);
+}
+
+.af-env-thumb__check {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  border-radius: var(--af-radius-pill);
+  background: var(--af-accent);
+  color: var(--af-accent-ink);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+/* 柔光棚：左上暖白主柔光 → 右下暖灰暗部，冷蓝右补 + 浅灰负补边缘与双侧绸脊条光 */
+.af-env-thumb--studio-soft {
+  background-image:
+    radial-gradient(circle at 22% 16%, rgba(255, 248, 234, 0.95) 0%, rgba(255, 243, 228, 0.45) 36%, rgba(255, 243, 228, 0) 70%),
+    linear-gradient(90deg, rgba(255, 245, 234, 0.65) 0%, rgba(255, 245, 234, 0) 8%),
+    linear-gradient(270deg, rgba(220, 234, 255, 0.6) 0%, rgba(220, 234, 255, 0) 8%),
+    linear-gradient(180deg, rgba(110, 106, 100, 0) 60%, rgba(110, 106, 100, 0.45) 100%),
+    linear-gradient(122deg, #f7efe4 0%, #e8ebf1 42%, #cfd4de 66%, #a7a299 100%);
+}
+.af-env-thumb--studio-soft::before {
+  background-image:
+    radial-gradient(circle at 30% 26%, rgba(255, 255, 255, 0.95) 0%, rgba(255, 243, 228, 0) 46%),
+    radial-gradient(circle at 96% 48%, rgba(224, 235, 255, 0.6) 0%, rgba(224, 235, 255, 0) 42%),
+    radial-gradient(ellipse at 50% 106%, rgba(245, 230, 208, 0.55) 0%, rgba(245, 230, 208, 0) 52%),
+    radial-gradient(circle at 32% 28%, #fff6ea 0%, #efe8dc 30%, #cfcac2 58%, #a8a298 86%, #969088 100%);
+}
+.af-env-thumb--studio-soft::after {
+  left: 55%;
+  background-image: radial-gradient(closest-side, rgba(58, 52, 44, 0.36) 0%, rgba(58, 52, 44, 0) 100%);
+}
+
+/* 暗调轮廓：深黑旗吞掉正补，左侧暖白劈光 + 右后冷蓝轮廓光 + 顶部一点暖光池 */
+.af-env-thumb--studio-dark {
+  background-image:
+    radial-gradient(ellipse at 38% 0%, rgba(255, 223, 174, 0.34) 0%, rgba(255, 223, 174, 0) 52%),
+    linear-gradient(90deg, #fff6e8 0%, rgba(255, 232, 204, 0.85) 2%, rgba(255, 232, 204, 0.3) 7%, rgba(255, 232, 204, 0) 20%),
+    linear-gradient(270deg, #e4efff 0%, rgba(207, 226, 255, 0.75) 2%, rgba(140, 175, 235, 0.22) 8%, rgba(140, 175, 235, 0) 20%),
+    radial-gradient(circle at 45% 22%, rgba(58, 84, 126, 0.36) 0%, rgba(58, 84, 126, 0) 62%),
+    linear-gradient(180deg, #0b0f19 0%, #090c14 55%, #040509 100%);
+}
+.af-env-thumb--studio-dark::before {
+  background-color: #07080d;
+  background-image:
+    radial-gradient(circle at -4% 44%, #fff8ec 0%, rgba(255, 241, 222, 0.95) 9%, rgba(255, 232, 204, 0.25) 20%, rgba(255, 232, 204, 0) 32%),
+    radial-gradient(circle at 104% 42%, #eef4ff 0%, #cfe0ff 9%, rgba(160, 195, 255, 0.35) 20%, rgba(160, 195, 255, 0) 32%),
+    radial-gradient(circle at 38% 2%, rgba(255, 223, 174, 0.75) 0%, rgba(255, 223, 174, 0) 30%),
+    radial-gradient(circle at 40% 38%, #121622 0%, #07080d 62%, #040509 100%);
+}
+.af-env-thumb--studio-dark::after {
+  background-image: radial-gradient(closest-side, rgba(0, 0, 0, 0.7) 0%, rgba(0, 0, 0, 0) 100%);
+}
+
+/* 美术馆天窗：顶部 2×3 天窗格与左侧 3 扇竖高窗冷日光，石灰墙 + 暖橡木地板反弹 */
+.af-env-thumb--gallery-daylight {
+  background-image:
+    linear-gradient(180deg, #f8fcff 0%, #e8f3ff 100%),
+    linear-gradient(180deg, #f8fcff 0%, #e8f3ff 100%),
+    linear-gradient(180deg, #f8fcff 0%, #e8f3ff 100%),
+    linear-gradient(180deg, #f8fcff 0%, #e8f3ff 100%),
+    linear-gradient(180deg, #f8fcff 0%, #e8f3ff 100%),
+    linear-gradient(180deg, #f8fcff 0%, #e8f3ff 100%),
+    repeating-linear-gradient(90deg, rgba(244, 250, 255, 0.96) 0, rgba(244, 250, 255, 0.96) 1.4px, rgba(244, 250, 255, 0) 1.4px, rgba(244, 250, 255, 0) 2.8px),
+    radial-gradient(ellipse at 28% 28%, rgba(255, 245, 230, 0.65) 0%, rgba(255, 245, 230, 0) 64%),
+    linear-gradient(180deg, #b4cae2 0px, #c2d4ea 16px, #e6ebf1 17px, #ebe9e3 58%, #e4d2b4 73%, #d1b48c 87%, #b39b7a 100%);
+  background-size:
+    11px 5px, 11px 5px, 11px 5px,
+    11px 5px, 11px 5px, 11px 5px,
+    7px 11px, 100% 100%, 100% 100%;
+  background-position:
+    5px 2px, 19px 2px, 33px 2px,
+    5px 9px, 19px 9px, 33px 9px,
+    0px 16px, 0% 0%, 0% 0%;
+}
+.af-env-thumb--gallery-daylight::before {
+  background-image:
+    radial-gradient(circle at 32% 16%, rgba(255, 255, 255, 0.95) 0%, rgba(242, 248, 255, 0) 48%),
+    radial-gradient(circle at 4% 40%, rgba(232, 243, 255, 0.85) 0%, rgba(232, 243, 255, 0) 34%),
+    radial-gradient(ellipse at 52% 108%, #f0cf9e 0%, rgba(230, 198, 153, 0.85) 26%, rgba(230, 198, 153, 0) 60%),
+    radial-gradient(circle at 36% 22%, #f8fbff 0%, #e7eef7 32%, #c9d2de 58%, #aeb6c2 85%, #a29f9c 100%);
+}
+.af-env-thumb--gallery-daylight::after {
+  left: 53%;
+  background-image: radial-gradient(closest-side, rgba(110, 86, 56, 0.4) 0%, rgba(110, 86, 56, 0) 100%);
+}
+
+/* 日落暖阳：上冷青蓝天空、下暖琥珀地平线，左低角度琥珀日轮对撞右侧冷蓝补光与长影 */
+.af-env-thumb--golden-hour {
+  background-image:
+    radial-gradient(circle at 16% 58%, #fff1c4 0%, #ffb347 16%, rgba(255, 140, 52, 0.85) 32%, rgba(255, 140, 52, 0) 66%),
+    radial-gradient(circle at 88% 12%, rgba(79, 142, 196, 0.85) 0%, rgba(79, 142, 196, 0.3) 42%, rgba(79, 142, 196, 0) 72%),
+    linear-gradient(180deg, rgba(255, 142, 52, 0) 50%, rgba(255, 142, 52, 0.5) 58%, rgba(255, 142, 52, 0) 68%),
+    linear-gradient(180deg, #3f74a8 0%, #5786b3 24%, #b98676 44%, #f29a52 58%, #b96a3e 78%, #6b3f28 100%);
+}
+.af-env-thumb--golden-hour::before {
+  background-image:
+    radial-gradient(circle at 12% 64%, #fff4d2 0%, #ffc46e 18%, rgba(255, 168, 88, 0.85) 34%, rgba(255, 140, 52, 0) 56%),
+    radial-gradient(circle at 96% 20%, #9fd2ff 0%, rgba(125, 184, 232, 0.8) 12%, rgba(125, 184, 232, 0) 30%),
+    radial-gradient(ellipse at 45% 108%, rgba(196, 122, 72, 0.65) 0%, rgba(196, 122, 72, 0) 50%),
+    radial-gradient(circle at 22% 58%, #ffb86b 0%, #d9763c 34%, #6d4540 62%, #2c2433 88%, #1d1b28 100%);
+}
+.af-env-thumb--golden-hour::after {
+  left: 62%;
+  width: 26px;
+  background-image: radial-gradient(closest-side, rgba(28, 18, 22, 0.62) 0%, rgba(28, 18, 22, 0) 100%);
+}
+
+/* 赛博霓虹：左品红白热灯芯、右青色白热灯芯，中央隔色黑旗切开深紫底 */
+.af-env-thumb--neon-night {
+  background-image:
+    radial-gradient(ellipse 50% 95% at 7% 50%, rgba(255, 46, 166, 0.8) 0%, rgba(255, 46, 166, 0.26) 36%, rgba(255, 46, 166, 0) 70%),
+    radial-gradient(ellipse 50% 95% at 93% 50%, rgba(34, 230, 255, 0.8) 0%, rgba(34, 230, 255, 0.26) 36%, rgba(34, 230, 255, 0) 70%),
+    linear-gradient(90deg, rgba(255, 214, 238, 0.95) 0 2px, rgba(255, 214, 238, 0) 3px 45px, rgba(220, 255, 255, 0.95) 45px 47px, rgba(220, 255, 255, 0) 47px),
+    linear-gradient(90deg, rgba(5, 2, 16, 0) 20%, rgba(5, 2, 16, 0.82) 36%, rgba(5, 2, 16, 0.92) 50%, rgba(5, 2, 16, 0.82) 64%, rgba(5, 2, 16, 0) 80%),
+    radial-gradient(ellipse at 50% 0%, rgba(122, 92, 255, 0.38) 0%, rgba(122, 92, 255, 0) 65%),
+    linear-gradient(180deg, #190d33 0%, #130a29 48%, #080412 100%);
+}
+.af-env-thumb--neon-night::before {
+  background-color: #120721;
+  background-image:
+    radial-gradient(circle at 12% 42%, #ffe6f4 0%, #ff5cba 20%, rgba(255, 46, 166, 0.65) 36%, rgba(255, 46, 166, 0) 58%),
+    radial-gradient(circle at 88% 42%, #e2ffff 0%, #3ce8ff 20%, rgba(18, 226, 255, 0.65) 36%, rgba(18, 226, 255, 0) 58%),
+    radial-gradient(circle at 50% 52%, #2b1548 0%, #160a2c 55%, #0b0518 100%);
+}
+.af-env-thumb--neon-night::after {
+  background-image:
+    radial-gradient(circle at 25% 50%, rgba(255, 46, 166, 0.5) 0%, rgba(255, 46, 166, 0) 70%),
+    radial-gradient(circle at 75% 50%, rgba(34, 230, 255, 0.5) 0%, rgba(34, 230, 255, 0) 70%);
+}
+
+/* 工业 Loft：左侧 2×3 暖钢窗格斜射进屋，冷蓝水泥天光，右侧黑旗压出 6:1 重暗部 */
+.af-env-thumb--concrete-loft {
+  background-image:
+    linear-gradient(180deg, #fff1d4 0%, #ffdfad 100%),
+    linear-gradient(180deg, #fff1d4 0%, #ffdfad 100%),
+    linear-gradient(180deg, #fff1d4 0%, #ffdfad 100%),
+    linear-gradient(180deg, #fff1d4 0%, #ffdfad 100%),
+    linear-gradient(180deg, #fff1d4 0%, #ffdfad 100%),
+    linear-gradient(180deg, #fff1d4 0%, #ffdfad 100%),
+    linear-gradient(180deg, #59606a 0%, #4c535d 100%),
+    radial-gradient(ellipse at 14% 30%, rgba(255, 226, 181, 0.55) 0%, rgba(255, 226, 181, 0) 62%),
+    linear-gradient(126deg, rgba(255, 228, 184, 0.45) 10%, rgba(255, 216, 154, 0.2) 28%, rgba(255, 216, 154, 0) 50%),
+    linear-gradient(90deg, rgba(17, 21, 27, 0) 32%, rgba(17, 21, 27, 0.42) 62%, rgba(14, 18, 24, 0.88) 100%),
+    linear-gradient(180deg, #8fa6bd 0%, #8fa0b2 24%, #77808b 58%, #a88764 78%, #8a6a4e 100%);
+  background-size:
+    5px 6px, 5px 6px, 5px 6px,
+    5px 6px, 5px 6px, 5px 6px,
+    23px 17px, 100% 100%, 100% 100%, 100% 100%, 100% 100%;
+  background-position:
+    2px 4px, 9px 4px, 16px 4px,
+    2px 12px, 9px 12px, 16px 12px,
+    0px 3px, 0% 0%, 0% 0%, 0% 0%, 0% 0%;
+}
+.af-env-thumb--concrete-loft::before {
+  background-color: #35363c;
+  background-image:
+    radial-gradient(circle at 16% 32%, #fff8e8 0%, #ffe4b8 18%, rgba(255, 216, 154, 0.7) 32%, rgba(255, 216, 154, 0) 52%),
+    radial-gradient(circle at 88% 16%, rgba(205, 230, 255, 0.7) 0%, rgba(158, 200, 240, 0) 32%),
+    radial-gradient(ellipse at 32% 105%, rgba(201, 154, 108, 0.55) 0%, rgba(201, 154, 108, 0) 48%),
+    radial-gradient(circle at 24% 34%, #ffeac8 0%, #e3b57e 24%, #8f6f52 48%, #35363c 74%, #181b22 100%);
+}
+.af-env-thumb--concrete-loft::after {
+  left: 58%;
+  background-image: radial-gradient(closest-side, rgba(14, 17, 23, 0.6) 0%, rgba(14, 17, 23, 0) 100%);
+}
+
+/* 陶土白棚：四周包裹柔光 + 顶部大圆柔光 + 底部白反光板，高调象牙白、无黑旗无硬影 */
+.af-env-thumb--clay-white {
+  background-image:
+    radial-gradient(circle at 46% 14%, #ffffff 0%, rgba(255, 255, 255, 0.85) 36%, rgba(255, 255, 255, 0) 70%),
+    radial-gradient(ellipse at 50% 50%, rgba(255, 255, 255, 0) 52%, rgba(255, 255, 255, 0.85) 100%),
+    linear-gradient(180deg, #ffffff 0%, #fbf8f2 58%, #f3efe8 78%, #ded7cb 100%);
+}
+.af-env-thumb--clay-white::before {
+  background-color: #f4efe6;
+  background-image:
+    radial-gradient(circle at 46% 12%, #ffffff 0%, rgba(255, 255, 255, 0.9) 32%, rgba(255, 255, 255, 0) 58%),
+    radial-gradient(circle at 88% 58%, rgba(242, 246, 255, 0.8) 0%, rgba(242, 246, 255, 0) 48%),
+    radial-gradient(ellipse at 50% 104%, rgba(251, 248, 242, 0.9) 0%, rgba(251, 248, 242, 0) 55%),
+    radial-gradient(circle at 46% 24%, #ffffff 0%, #fbf8f2 42%, #efe9df 72%, #dfd7cb 100%);
+}
+.af-env-thumb--clay-white::after {
+  left: 50%;
+  width: 20px;
+  background-image: radial-gradient(closest-side, rgba(146, 136, 122, 0.28) 0%, rgba(146, 136, 122, 0) 100%);
+}
+
+/* 沙漠暮色：灰粉玫瑰天光，右低珊瑚日轮主光与左紫罗兰冷补，赤陶沙地反光 */
+.af-env-thumb--sunset-dune {
+  background-image:
+    radial-gradient(circle at 84% 56%, #fff0df 0%, #ffb196 20%, rgba(255, 158, 134, 0.7) 38%, rgba(255, 158, 134, 0) 70%),
+    radial-gradient(ellipse at 0% 40%, rgba(194, 196, 242, 0.9) 0%, rgba(184, 188, 232, 0.45) 28%, rgba(184, 188, 232, 0) 56%),
+    linear-gradient(180deg, #e6b6c6 0%, #eec0c2 26%, #eda892 48%, #d89476 72%, #b0805e 100%);
+}
+.af-env-thumb--sunset-dune::before {
+  background-image:
+    radial-gradient(circle at 86% 40%, #fff3e6 0%, #ffb196 22%, rgba(255, 158, 134, 0.7) 38%, rgba(255, 158, 134, 0) 58%),
+    radial-gradient(circle at 4% 44%, #e3e4ff 0%, rgba(194, 196, 242, 0.85) 16%, rgba(194, 196, 242, 0) 38%),
+    radial-gradient(ellipse at 52% 106%, rgba(201, 142, 104, 0.65) 0%, rgba(201, 142, 104, 0) 52%),
+    radial-gradient(circle at 76% 40%, #ffc4ab 0%, #e89884 30%, #a9746e 58%, #6e5766 86%, #524457 100%);
+}
+.af-env-thumb--sunset-dune::after {
+  left: 38%;
+  width: 24px;
+  background-image: radial-gradient(closest-side, rgba(84, 52, 62, 0.5) 0%, rgba(84, 52, 62, 0) 100%);
 }

@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import type { ModelDefinition, ModelRenderProps } from '@/types/scene';
 import { clayMaterial, presetMaterial } from './materials';
-import { clamp, numParam, roundedRectShape, shadeHex, strParam, useDisposable } from './utils';
+import { applyBoxUVs, clamp, numParam, roundedRectShape, shadeHex, strParam, useDisposable } from './utils';
 
 const CLAY_TINTS: Record<string, string> = {
   white: '#efece6',
@@ -139,6 +139,10 @@ function ClayArchComponent({ params }: ModelRenderProps) {
         sphereXs,
         tubeArch,
       ];
+      // 素陶材质按 10cm/UV 单位映射：统一拱门/柱/方台/阶梯/拱管的气孔物理尺度
+      for (const g of [archBig, archMid, archSmall, cylMain, cylTall, disc, cube, ...steps, tubeArch]) {
+        applyBoxUVs(g, 10);
+      }
       return {
         archBig,
         archMid,

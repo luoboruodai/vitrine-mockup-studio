@@ -26,6 +26,22 @@ export {
 export type { HeightSource } from './normalFromHeight';
 export { normalFromHeight, disposeNormalCache } from './normalFromHeight';
 
+export type {
+  TextileKind,
+  TextileMaps,
+  BindTextileOptions,
+  DebossedPaperSpec,
+} from './textiles';
+export {
+  getTextileMaps,
+  cloneTextileTexture,
+  bindTextileMaterialMaps,
+  trackMaterialTextures,
+  createDebossedPaperMaps,
+  subRectUV,
+  disposeTextileCache,
+} from './textiles';
+
 export type { PaletteSwatch } from './colorUtils';
 export {
   VITRINE_PALETTE,

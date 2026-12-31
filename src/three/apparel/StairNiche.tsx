@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import type { ModelDefinition, ModelRenderProps } from '@/types/scene';
 import { clayMaterial, presetMaterial } from './materials';
 import {
+  applyBoxUVs,
   boolParam,
   clamp,
   mirrorGeometryX,
@@ -165,6 +166,10 @@ function StairNicheComponent({ params }: ModelRenderProps) {
       const parts = [wall, nicheBack, sillLip, ...shelves, ...steps, orb, vase];
       if (mirror) {
         for (const g of parts) mirrorGeometryX(g);
+      }
+      // 素陶墙体/层板/阶梯按 10cm 物理尺度统一气孔 UV（在镜像后计算主轴投影）
+      for (const g of [wall, nicheBack, sillLip, ...shelves, ...steps]) {
+        applyBoxUVs(g, 10);
       }
 
       return {
